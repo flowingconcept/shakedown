@@ -3,13 +3,13 @@
 //! Built with `--features weaviate`. **`#[ignore]`** unless `--ignored`.
 //!
 //! ```text
-//! cargo test -p shakedown --features weaviate --test helpers_weaviate -- --ignored
+//! cargo test -p shakedown-rs --features weaviate --test helpers_weaviate -- --ignored
 //! ```
 
 use serde_json::json;
 
 #[shakedown::test(resources = [Weaviate])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features weaviate --test helpers_weaviate -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features weaviate --test helpers_weaviate -- --ignored"]
 async fn weaviate_helpers_class_object(ctx: &mut shakedown::Context) {
     ctx.weaviate()
         .expect("weaviate helpers")

@@ -121,12 +121,17 @@ fn regression_not_detected_within_tolerance() {
         dropped_iterations: 0,
         error_rate: 0.0,
         throughput: 0.0,
+        latency_definition: "successful iterations only; open-model latency from scheduled arrival"
+            .to_string(),
         p50_ns: Duration::from_millis(2).as_nanos() as u64,
         p90_ns: Duration::from_millis(3).as_nanos() as u64,
         p95_ns: Duration::from_millis(4).as_nanos() as u64,
         p99_ns: Duration::from_millis(5).as_nanos() as u64,
+        p999_ns: Duration::from_millis(5).as_nanos() as u64,
         min_latency_ns: 1,
         max_latency_ns: Duration::from_millis(6).as_nanos() as u64,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
     };
     let baseline = synthetic_baseline(baseline_summary, "steady");
     let current = metrics_with_latency_and_throughput(Duration::from_millis(2), 50);
@@ -151,12 +156,17 @@ fn regression_detected_when_latency_exceeds_tolerance() {
         dropped_iterations: 0,
         error_rate: 0.0,
         throughput: 0.0,
+        latency_definition: "successful iterations only; open-model latency from scheduled arrival"
+            .to_string(),
         p50_ns: Duration::from_millis(1).as_nanos() as u64,
         p90_ns: Duration::from_millis(2).as_nanos() as u64,
         p95_ns: Duration::from_millis(2).as_nanos() as u64,
         p99_ns: Duration::from_millis(3).as_nanos() as u64,
+        p999_ns: Duration::from_millis(3).as_nanos() as u64,
         min_latency_ns: 1,
         max_latency_ns: Duration::from_millis(4).as_nanos() as u64,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
     };
     let baseline = synthetic_baseline(baseline_summary, "fast");
     let current = metrics_with_latency_and_throughput(Duration::from_millis(10), 20);
@@ -183,12 +193,17 @@ fn error_rate_near_zero_uses_absolute_floor() {
         dropped_iterations: 0,
         error_rate: 0.001,
         throughput: 0.0,
+        latency_definition: "successful iterations only; open-model latency from scheduled arrival"
+            .to_string(),
         p50_ns: 1000,
         p90_ns: 1000,
         p95_ns: 1000,
         p99_ns: 1000,
+        p999_ns: 1000,
         min_latency_ns: 500,
         max_latency_ns: 2000,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
     };
     let baseline = synthetic_baseline(baseline_summary, "low_err");
     let epoch = std::time::Instant::now();
@@ -241,12 +256,17 @@ fn render_comparison_markdown_includes_table_and_verdicts() {
         dropped_iterations: 0,
         error_rate: 0.0,
         throughput: 0.0,
+        latency_definition: "successful iterations only; open-model latency from scheduled arrival"
+            .to_string(),
         p50_ns: 1_000,
         p90_ns: 2_000,
         p95_ns: 2_000,
         p99_ns: 3_000,
+        p999_ns: 3_000,
         min_latency_ns: 500,
         max_latency_ns: 4_000,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
     };
     let baseline = synthetic_baseline(baseline_summary, "m");
     let current = metrics_with_latency_and_throughput(Duration::from_secs(1), 10);
@@ -258,4 +278,35 @@ fn render_comparison_markdown_includes_table_and_verdicts() {
     assert!(md.contains("p99"));
     assert!(md.contains("throughput"));
     assert!(md.contains("✗") || md.contains('✓'));
+}
+
+#[test]
+fn comparison_refuses_a_schema_one_baseline() {
+    // Given a baseline captured under the previous latency and throughput definition
+    let baseline_summary = ReportMetrics {
+        total_iterations: 10,
+        successful_operations: 10,
+        failed_operations: 0,
+        dropped_iterations: 0,
+        error_rate: 0.0,
+        throughput: 10.0,
+        latency_definition: String::new(),
+        p50_ns: 1_000,
+        p90_ns: 1_000,
+        p95_ns: 1_000,
+        p99_ns: 1_000,
+        p999_ns: 1_000,
+        min_latency_ns: 500,
+        max_latency_ns: 2_000,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
+    };
+    let mut baseline = synthetic_baseline(baseline_summary, "legacy");
+    baseline.schema_version = 1;
+    let current = metrics_with_latency_and_throughput(Duration::from_millis(1), 10);
+    // When we compare a current run against that baseline
+    let result = compare_load_metrics_to_baseline(&current, &baseline, &Tolerance::percent(0.50));
+    // Then comparison fails on schema instead of mixing metric definitions
+    assert!(!result.passed);
+    assert_eq!(result.metrics[0].name, "schema_version");
 }

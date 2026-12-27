@@ -3,7 +3,7 @@
 //! Built with `--features timescaledb`. **`#[ignore]`** so default `cargo test` skips Docker.
 //!
 //! ```text
-//! cargo test -p shakedown --features timescaledb --test timescaledb_vertical -- --ignored
+//! cargo test -p shakedown-rs --features timescaledb --test timescaledb_vertical -- --ignored
 //! ```
 
 use shakedown::{
@@ -12,7 +12,7 @@ use shakedown::{
 use tokio_postgres::NoTls;
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features timescaledb --test timescaledb_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features timescaledb --test timescaledb_vertical -- --ignored"]
 async fn timescaledb_provisions_and_sets_bindings() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::Timescaledb(

@@ -1,4 +1,7 @@
-//! Neo4j typed helpers — [`Neo4jHelpers`] for scenario-scoped databases (`neo4j` feature).
+//! Neo4j typed helpers — [`Neo4jHelpers`] for the scenario binding (`neo4j` feature).
+//!
+//! Community bindings share the `neo4j` database and isolate graph data with
+//! [`crate::resources::Neo4jBindings::namespace`]. Enterprise bindings use a per-scenario database.
 
 use neo4rs::{
     query, BoltBoolean, BoltFloat, BoltInteger, BoltNull, BoltString, BoltType, ConfigBuilder,
@@ -9,6 +12,7 @@ use crate::error::named_binding::not_provisioned_named_binding;
 use crate::error::{AssertionError, InfrastructureError, ScenarioError, ShakedownError};
 use crate::helper_prelude::map_backend_error;
 use crate::lifecycle::{Context, DEFAULT_RESOURCE_BINDING_NAME};
+use crate::resources::neo4j::NEO4J_NAMESPACE_PROPERTY;
 use crate::resources::Neo4jBindings;
 
 fn sanitize_cypher_token(token: &str) -> Result<String, ShakedownError> {
@@ -105,6 +109,25 @@ impl<'ctx> Neo4jHelpers<'ctx> {
             })
     }
 
+    /// Answers the Community namespace for this binding, or an empty string on Enterprise.
+    pub fn namespace(&self) -> Result<&str, ShakedownError> {
+        Ok(self.neo4j_bindings()?.namespace.as_str())
+    }
+
+    fn bind_query(
+        &self,
+        query_text: &str,
+        parameters: &[(&str, serde_json::Value)],
+    ) -> Result<neo4rs::Query, ShakedownError> {
+        let neo4j_bindings = self.neo4j_bindings()?;
+        let mut built = query(query_text);
+        for (name, value) in parameters {
+            built = built.param(name, json_value_to_bolt(value)?);
+        }
+        built = built.param("shakedown_namespace", neo4j_bindings.namespace.as_str());
+        Ok(built)
+    }
+
     /// Run a write Cypher statement with named parameters (`$key` in Cypher matches `key` here).
     ///
     /// Supported parameter value types: null, bool, integer (i64), float (f64), string.
@@ -117,10 +140,7 @@ impl<'ctx> Neo4jHelpers<'ctx> {
     ) -> Result<(), ShakedownError> {
         let neo4j_bindings = self.neo4j_bindings()?;
         let graph = graph_for_bindings(neo4j_bindings).await?;
-        let mut built = query(query_text);
-        for (name, value) in parameters {
-            built = built.param(name, json_value_to_bolt(value)?);
-        }
+        let built = self.bind_query(query_text, parameters)?;
         graph.run(built).await.map_err(map_backend_error)
     }
 
@@ -136,10 +156,7 @@ impl<'ctx> Neo4jHelpers<'ctx> {
     ) -> Result<Vec<Row>, ShakedownError> {
         let neo4j_bindings = self.neo4j_bindings()?;
         let graph = graph_for_bindings(neo4j_bindings).await?;
-        let mut built = query(query_text);
-        for (name, value) in parameters {
-            built = built.param(name, json_value_to_bolt(value)?);
-        }
+        let built = self.bind_query(query_text, parameters)?;
         let mut stream = graph.execute(built).await.map_err(map_backend_error)?;
         let mut rows = Vec::new();
         while let Some(row) = stream.next().await.map_err(map_backend_error)? {
@@ -167,6 +184,12 @@ impl<'ctx> Neo4jHelpers<'ctx> {
             let param_name = format!("p{index}");
             where_parts.push(format!("n.`{key_token}` = ${param_name}"));
             param_pairs.push((param_name, value.clone()));
+        }
+        let namespace = self.namespace()?.to_string();
+        if !namespace.is_empty() {
+            where_parts.push(format!(
+                "n.`{NEO4J_NAMESPACE_PROPERTY}` = $shakedown_namespace"
+            ));
         }
         let where_clause = if where_parts.is_empty() {
             String::new()
@@ -208,6 +231,12 @@ impl<'ctx> Neo4jHelpers<'ctx> {
             let param_name = format!("p{index}");
             where_parts.push(format!("r.`{key_token}` = ${param_name}"));
             param_pairs.push((param_name, value.clone()));
+        }
+        let namespace = self.namespace()?.to_string();
+        if !namespace.is_empty() {
+            where_parts.push(format!(
+                "r.`{NEO4J_NAMESPACE_PROPERTY}` = $shakedown_namespace"
+            ));
         }
         let where_clause = if where_parts.is_empty() {
             String::new()

@@ -1,4 +1,4 @@
-//! RabbitMQ Erlang cluster — suite [`resource`], [`cluster_control`], marker, [`RabbitClusterOps`], [`RabbitClusterHandle`].
+//! RabbitMQ Erlang cluster — suite `resource`, `cluster_control`, marker, [`RabbitClusterOps`], [`RabbitClusterHandle`].
 //!
 //! Requires **`rabbitmq-cluster`** (implies `rabbitmq` + `cluster`).
 

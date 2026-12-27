@@ -3,7 +3,7 @@
 //! Built with `--features mongodb`. **`#[ignore]`** so default `cargo test` skips Docker.
 //!
 //! ```text
-//! cargo test -p shakedown --features mongodb --test mongo_vertical -- --ignored
+//! cargo test -p shakedown-rs --features mongodb --test mongo_vertical -- --ignored
 //! ```
 
 use mongodb::bson::doc;
@@ -13,7 +13,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features mongodb --test mongo_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features mongodb --test mongo_vertical -- --ignored"]
 async fn mongo_provisions_and_sets_bindings() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::Mongo(

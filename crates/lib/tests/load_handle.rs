@@ -549,6 +549,14 @@ async fn closed_model_shared_runtime_repeats_vu_iterations() {
                     recorded >= u64::try_from(vu_count).expect("vu count") * 2,
                     "each virtual user should send, wait, and send again (recorded {recorded})"
                 );
+                // Closed-model latency is service time; waiting for a worker is not added
+                let latency = metrics.p50();
+                let service = metrics.service_time_quantile(0.5);
+                let delta = latency.abs_diff(service);
+                assert!(
+                    delta <= Duration::from_millis(5),
+                    "closed-model p50 {latency:?} should match service time {service:?}"
+                );
             })
         },
         &mut event_log,
@@ -763,4 +771,189 @@ async fn await_phase_returns_driver_stopped_when_the_run_fails_before_that_phase
         matches!(awaited, Ok(Err(LoadError::DriverStopped))),
         "expected DriverStopped, got {awaited:?}"
     );
+}
+
+/// Open model with one worker and [`SaturationPolicy::Queue`]: arrivals pile up behind a slow
+/// worker, and their latency (from the scheduled arrival) must include that wait, while service
+/// time stays at the work's own duration.
+#[tokio::test]
+async fn open_model_latency_includes_wait_for_a_worker() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-open-model-coordinated-omission",
+        |scenario_context| {
+            Box::pin(async move {
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant(
+                        Duration::from_millis(300),
+                        Rate::per_second(50.0),
+                    ))
+                    .workers(1)
+                    .max_workers(1)
+                    .on_saturation(SaturationPolicy::Queue)
+                    .build()
+                    .expect("profile");
+
+                let handle = scenario_context
+                    .start_load("slow-worker", profile, || async {
+                        tokio::time::sleep(Duration::from_millis(40)).await;
+                        Ok::<(), &str>(())
+                    })
+                    .await
+                    .expect("start_load");
+
+                let metrics = handle.stop().await.expect("stop");
+                assert!(metrics.successful_operations() >= 10);
+                let service = metrics.service_time_quantile(1.0);
+                let latency = metrics.quantile(1.0);
+                assert!(
+                    service >= Duration::from_millis(40) && service < Duration::from_millis(200),
+                    "service time is the work alone, got {service:?}"
+                );
+                assert!(
+                    latency >= service + Duration::from_millis(100),
+                    "latency must include the queueing behind the single worker: \
+                     latency {latency:?}, service {service:?}"
+                );
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
+}
+
+/// A closed-model user stuck in its iteration is aborted after the configured grace, not 5 s.
+#[tokio::test]
+async fn closed_model_virtual_user_stop_grace_is_configurable() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-closed-model-stop-grace",
+        |scenario_context| {
+            Box::pin(async move {
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant_vus(Duration::from_millis(100), 2))
+                    .virtual_user_stop_grace(Duration::from_millis(100))
+                    .build()
+                    .expect("profile");
+
+                let started = std::time::Instant::now();
+                let handle = scenario_context
+                    .start_load("stuck", profile, || async {
+                        tokio::time::sleep(Duration::from_secs(60)).await;
+                        Ok::<(), &str>(())
+                    })
+                    .await
+                    .expect("start_load");
+
+                let metrics = handle.stop().await.expect("stop");
+                let elapsed = started.elapsed();
+                assert!(
+                    elapsed < Duration::from_secs(2),
+                    "stuck users should be aborted `100 ms after the phase, took {elapsed:?}"
+                );
+                assert_eq!(metrics.successful_operations(), 0);
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
+}
+
+#[tokio::test]
+async fn throughput_stays_put_after_stop() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-throughput-after-stop",
+        |scenario_context| {
+            Box::pin(async move {
+                // Given a short open-model run that completes
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant(
+                        Duration::from_millis(200),
+                        Rate::per_second(20.0),
+                    ))
+                    .workers(4)
+                    .max_workers(4)
+                    .build()
+                    .expect("profile");
+                let handle = scenario_context
+                    .start_load("throughput", profile, || async { Ok::<(), &str>(()) })
+                    .await
+                    .expect("start_load");
+                // When we stop the run, record throughput, wait, and read it again
+                let metrics = handle.stop().await.expect("stop");
+                let at_stop = metrics.throughput();
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                let later = metrics.throughput();
+                // Then the later reading matches the finished-run window
+                assert!(
+                    (at_stop - later).abs() < f64::EPSILON,
+                    "throughput after stop should stay {at_stop}, later {later}"
+                );
+                assert!(at_stop > 0.0, "finished run should report throughput");
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
+}
+
+#[tokio::test]
+async fn open_model_pause_is_excluded_from_latency() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-pause-latency",
+        |scenario_context| {
+            Box::pin(async move {
+                // Given an open-model run whose work is immediate
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant(
+                        Duration::from_millis(400),
+                        Rate::per_second(20.0),
+                    ))
+                    .workers(4)
+                    .max_workers(4)
+                    .build()
+                    .expect("profile");
+                let handle = scenario_context
+                    .start_load("pause", profile, || async { Ok::<(), &str>(()) })
+                    .await
+                    .expect("start_load");
+                tokio::time::sleep(Duration::from_millis(40)).await;
+                // When the run pauses for 300 ms and then resumes
+                handle.pause();
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                handle.resume();
+                let metrics = handle.stop().await.expect("stop");
+                // Then p99 stays well below the pause duration
+                assert!(
+                    metrics.successful_operations() > 0,
+                    "paused run should still complete iterations"
+                );
+                assert!(
+                    metrics.p99() < Duration::from_millis(150),
+                    "pause must not be charged as latency, p99 {:?}",
+                    metrics.p99()
+                );
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
 }

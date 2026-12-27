@@ -64,6 +64,36 @@ fn assertion_chain_question_mark_operator() {
 }
 
 #[test]
+fn latency_slo_fails_when_no_iteration_succeeded() {
+    // Given a run whose every completed iteration failed
+    let epoch = std::time::Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    accumulator.record_failure(epoch, Duration::from_millis(4));
+    accumulator.record_failure(epoch + Duration::from_millis(1), Duration::from_millis(5));
+    let metrics = LoadMetrics::new(accumulator);
+    // When we assert p99, p95, and p50 under a generous ceiling
+    let p99_error = metrics
+        .assert("all_failed")
+        .p99_under(Duration::from_secs(1))
+        .expect_err("p99 must fail with no successes");
+    let p95_error = metrics
+        .assert("all_failed")
+        .p95_under(Duration::from_secs(1))
+        .expect_err("p95 must fail with no successes");
+    let p50_error = metrics
+        .assert("all_failed")
+        .p50_under(Duration::from_secs(1))
+        .expect_err("p50 must fail with no successes");
+    // Then each latency SLO fails instead of treating empty success latency as zero
+    for error in [p99_error, p95_error, p50_error] {
+        assert!(matches!(
+            error,
+            ShakedownError::PerformanceAssertionFailed(_)
+        ));
+    }
+}
+
+#[test]
 fn p99_under_fails_with_structured_error() {
     // Given sample metrics and an impossibly tight p99 ceiling
     let metrics = sample_metrics();

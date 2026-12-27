@@ -70,7 +70,7 @@ pub struct PostgresReplicaSetClusterControl {
 }
 
 impl PostgresReplicaSetClusterControl {
-    /// Build from provisioned [`crate::resources::ResourceHandle::metadata`] (`postgres_cluster` = `primary_replica`).
+    /// Build from provisioned [`metadata`](crate::ResourceHandle::metadata) (`postgres_cluster` = `primary_replica`).
     pub fn from_handle_metadata(metadata: &serde_json::Value) -> Option<Self> {
         if metadata
             .get("postgres_cluster")

@@ -1,4 +1,4 @@
-//! MongoDB replica set — suite [`resource`], [`cluster_control`], optional [`inter_node`] mesh, marker,
+//! MongoDB replica set — suite `resource`, `cluster_control`, optional `inter_node` mesh, marker,
 //! [`MongoClusterOps`], [`MongoClusterHandle`].
 //!
 //! Requires **`mongodb-cluster`** (implies `cluster` + `mongodb`).

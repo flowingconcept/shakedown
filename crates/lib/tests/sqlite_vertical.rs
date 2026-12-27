@@ -1,4 +1,4 @@
-//! SQLite in-memory resource: no Docker. Run with `cargo test -p shakedown --features sqlite`.
+//! SQLite in-memory resource: no Docker. Run with `cargo test -p shakedown-rs --features sqlite`.
 
 use rusqlite::{Connection, OpenFlags};
 use shakedown::{run_scenario, BuiltinResource, Context, EventLog, SqliteResource};

@@ -1,13 +1,13 @@
 //! Service-under-test Docker lifecycle (`services` feature).
 //!
 //! ```text
-//! cargo test -p shakedown --features services --test services_lifecycle -- --ignored
+//! cargo test -p shakedown-rs --features services --test services_lifecycle -- --ignored
 //! ```
 
 use shakedown::{run_scenario, Context, EventLog, HealthCheck, ServiceUnderTest};
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features services --test services_lifecycle -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features services --test services_lifecycle -- --ignored"]
 async fn traefik_whoami_single_service_http_health_and_teardown() {
     // Given a whoami service spec with HTTP health and no convention injection
     let specification = ServiceUnderTest::docker("traefik/whoami:v1.10")

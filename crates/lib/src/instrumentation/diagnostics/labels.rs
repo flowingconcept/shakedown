@@ -1,12 +1,12 @@
 //! Docker `label` filters for Shakedown-managed containers.
 //!
-//! Label constants and the Docker Engine `label=` filter string live in [`crate::docker_labels`];
+//! Label constants and the Docker Engine `label=` filter string live in `crate::docker_labels`;
 //! this module re-exports them at [`crate::diagnostics::labels`] for diagnostics callers.
 //!
 //! - [`SHAKEDOWN_DOCKER_LABEL_KEY`] / [`SHAKEDOWN_DOCKER_LABEL_VALUE`] — all Shakedown-managed containers
 //!   (infrastructure resources and service-under-test).
 //! - [`SHAKEDOWN_SERVICE_LABEL_KEY`] — logical service name on service-under-test containers;
-//!   bollard stats, logs, and `/events` correlation use this for [`correlation_name_from_container_summary`].
+//!   bollard stats, logs, and `/events` correlation use this for `correlation_name_from_container_summary`.
 
 pub use crate::docker_labels::{
     shakedown_docker_label_filter, SHAKEDOWN_DOCKER_LABEL_KEY, SHAKEDOWN_DOCKER_LABEL_VALUE,

@@ -25,7 +25,7 @@ use super::metrics::LoadMetrics;
 use super::{ReportComparison, ReportComparisonMetric, ReportMetrics};
 
 /// Schema version for [`LoadBaseline::schema_version`] (bump when fields are incompatible).
-pub(crate) const LOAD_BASELINE_SCHEMA_VERSION: u32 = 1;
+pub(crate) const LOAD_BASELINE_SCHEMA_VERSION: u32 = 2;
 
 /// Serializable performance snapshot for regression comparison.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -194,6 +194,24 @@ pub fn compare_load_metrics_to_baseline(
     baseline: &LoadBaseline,
     tolerance: &Tolerance,
 ) -> ComparisonResult {
+    if baseline.schema_version != LOAD_BASELINE_SCHEMA_VERSION {
+        return ComparisonResult {
+            baseline_name: baseline.baseline_name.clone(),
+            tolerance: *tolerance,
+            metrics: vec![MetricComparison {
+                name: "schema_version".to_string(),
+                baseline_value: baseline.schema_version.to_string(),
+                current_value: LOAD_BASELINE_SCHEMA_VERSION.to_string(),
+                change_pct: 0.0,
+                threshold_pct: tolerance.percent,
+                passed: false,
+                limit_description:
+                    "baseline schema must match the current latency and throughput definition"
+                        .to_string(),
+            }],
+            passed: false,
+        };
+    }
     let summary = &baseline.summary;
     let mut rows = Vec::new();
     let threshold_pct = tolerance.percent;

@@ -7,7 +7,7 @@
 //! Run explicitly with Docker:
 //!
 //! ```text
-//! cargo test -p shakedown --features outbox,postgres,rabbitmq --test outbox_rabbit -- --ignored
+//! cargo test -p shakedown-rs --features outbox,postgres,rabbitmq --test outbox_rabbit -- --ignored
 //! ```
 
 use lapin::options::{
@@ -32,7 +32,7 @@ const BASE_EXCHANGE: &str = "shakedown.proof";
 const BASE_QUEUE: &str = "shakedown.proof";
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features outbox,postgres,rabbitmq --test outbox_rabbit -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features outbox,postgres,rabbitmq --test outbox_rabbit -- --ignored"]
 async fn outbox_postgres_to_rabbit_flow_proves_sent_and_published() {
     let mut context = Context::new();
     context.register_builtin(BuiltinResource::Postgres(

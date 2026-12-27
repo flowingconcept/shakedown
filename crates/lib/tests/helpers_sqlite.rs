@@ -4,7 +4,7 @@
 //! ignored — SQLite uses in-memory bindings and does not require a Docker container.
 //!
 //! ```text
-//! cargo test -p shakedown --features sqlite --test helpers_sqlite
+//! cargo test -p shakedown-rs --features sqlite --test helpers_sqlite
 //! ```
 
 use async_trait::async_trait;

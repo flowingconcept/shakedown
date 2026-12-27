@@ -3,7 +3,7 @@
 //! **`#[ignore]`** — run with Docker:
 //!
 //! ```text
-//! cargo test -p shakedown --features kafka-cluster --test kafka_cluster_vertical -- --ignored
+//! cargo test -p shakedown-rs --features kafka-cluster --test kafka_cluster_vertical -- --ignored
 //! ```
 
 use std::time::Duration;
@@ -22,7 +22,7 @@ struct PingEvent {
 
 #[shakedown::test(resources = [KafkaCluster])]
 #[serial]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka-cluster --test kafka_cluster_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka-cluster --test kafka_cluster_vertical -- --ignored"]
 async fn kafka_cluster_three_brokers_produce_consume(ctx: &mut shakedown::Context) {
     let bindings = ctx
         .kafka_bindings()
@@ -57,7 +57,7 @@ async fn kafka_cluster_three_brokers_produce_consume(ctx: &mut shakedown::Contex
 /// Stop the broker leading a partition, wait for a new leader via metadata, then produce/consume.
 #[shakedown::test(resources = [KafkaCluster])]
 #[serial]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka-cluster --test kafka_cluster_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka-cluster --test kafka_cluster_vertical -- --ignored"]
 async fn kafka_cluster_leader_election_after_broker_stop(ctx: &mut shakedown::Context) {
     let bindings = ctx
         .kafka_bindings()

@@ -16,7 +16,7 @@ use crate::signature::first_parameter_is_ctx_mut_context;
 ///
 /// SQL schema paths and static seed files are configured on each resource, e.g.
 /// `resources = [Postgres(migrations = "./migrations", seed = "./seed.sql")]` — see
-/// [`shakedown::PostgresResource::with_migrations_path`](https://docs.rs/shakedown/latest/shakedown/struct.PostgresResource.html).
+/// [`shakedown::PostgresResource::with_migrations_path`](https://docs.rs/shakedown-rs/latest/shakedown/struct.PostgresResource.html).
 pub(super) struct TestAttrArgs {
     pub(super) resources: Option<Vec<ResourceEntry>>,
     pub(super) prelude: Option<syn::Block>,

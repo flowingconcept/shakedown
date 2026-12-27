@@ -4,7 +4,7 @@
 //! `cargo test --workspace` skips Docker by default.
 //!
 //! ```text
-//! cargo test -p shakedown --features postgres-cluster postgres_replica_set_vertical -- --ignored
+//! cargo test -p shakedown-rs --features postgres-cluster postgres_replica_set_vertical -- --ignored
 //! ```
 
 use shakedown::{
@@ -16,7 +16,7 @@ use tokio_postgres::error::SqlState;
 use tokio_postgres::NoTls;
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features postgres-cluster postgres_replica_set_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features postgres-cluster postgres_replica_set_vertical -- --ignored"]
 async fn postgres_replica_set_streams_writes_to_replica() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::PostgresReplicaSet(
@@ -122,7 +122,7 @@ async fn postgres_replica_set_streams_writes_to_replica() {
 }
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features postgres-cluster postgres_replica_set_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features postgres-cluster postgres_replica_set_vertical -- --ignored"]
 async fn postgres_replica_set_promote_replica_allows_writes_on_new_primary() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::PostgresReplicaSet(

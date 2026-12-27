@@ -58,7 +58,7 @@ impl RedisResource {
         Self(self.0.with_image_tag_from_env())
     }
 
-    /// See [`crate::resources::resp_family::RespResource::set_seed`].
+    /// See `crate::resources::resp_family::RespResource::set_seed`.
     pub fn set_seed(&mut self, seed: RedisUserSeedFn) {
         self.0.set_seed(seed);
     }

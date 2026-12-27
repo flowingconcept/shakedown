@@ -18,6 +18,23 @@ impl Parse for BracketedResourceEntries {
 }
 
 #[test]
+fn neo4j_enterprise_resource_spec_builds() {
+    // Given a Neo4j resource that requests Enterprise isolation
+    let resource_ident: ResourceSpec =
+        parse_str("Neo4j(enterprise = true)").expect("parse Neo4j with enterprise");
+    // When registration tokens are built
+    let expansion = build_resource_registration(&resource_ident)
+        .expect("Neo4j(enterprise = true) should expand")
+        .to_string();
+    // Then the expansion opts into Enterprise isolation on the registered resource
+    assert!(
+        expansion.contains("with_enterprise_license_accepted")
+            && expansion.contains("Neo4jResource"),
+        "expansion should call with_enterprise_license_accepted: {expansion}",
+    );
+}
+
+#[test]
 fn mariadb_named_resource_spec_builds() {
     let resource_ident: ResourceSpec =
         parse_str(r#"MariaDB(name = "primary")"#).expect("parse MariaDB with name");

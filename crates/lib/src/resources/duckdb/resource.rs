@@ -12,11 +12,11 @@ const RESOURCE_NAME: &str = "duckdb";
 
 /// In-process DuckDB for one scenario (no Docker).
 ///
-/// Opens a scenario-scoped database file (see [`super::duckdb_named_memory_database_path`]) so
+/// Opens a scenario-scoped database file (see [`duckdb_named_memory_database_path`](crate::duckdb_named_memory_database_path)) so
 /// [`DuckDbBindings::database_url`] can be used to open further connections to the same logical
 /// database (helpers use [`tokio::task::spawn_blocking`]).
 ///
-/// `duckdb::Connection` is not [`Sync`]; it is wrapped in [`Arc`] [`Mutex`] so [`BuiltinResource`]
+/// `duckdb::Connection` is not [`Sync`]; it is wrapped in [`Arc`] [`Mutex`] so [`BuiltinResource`](crate::BuiltinResource)
 /// remains [`Sync`].
 #[derive(Default)]
 pub struct DuckDbResource {

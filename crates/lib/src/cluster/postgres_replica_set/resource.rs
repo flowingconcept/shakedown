@@ -206,7 +206,7 @@ impl Default for PostgresReplicaSetResource {
 }
 
 impl PostgresReplicaSetResource {
-    /// New resource with default image tag [`DEFAULT_POSTGRES_CLUSTER_IMAGE_TAG`].
+    /// New resource with default image tag `DEFAULT_POSTGRES_CLUSTER_IMAGE_TAG`.
     pub fn new() -> Self {
         Self {
             image_tag: Some(DEFAULT_POSTGRES_CLUSTER_IMAGE_TAG.to_string()),

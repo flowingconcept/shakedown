@@ -1,4 +1,4 @@
-//! Redis Sentinel — suite [`resource`], [`cluster_control`], marker, [`RedisSentinelOps`], [`RedisSentinelHandle`].
+//! Redis Sentinel — suite `resource`, `cluster_control`, marker, [`RedisSentinelOps`], [`RedisSentinelHandle`].
 //!
 //! Requires **`redis-sentinel`** (implies `redis` + `cluster`).
 

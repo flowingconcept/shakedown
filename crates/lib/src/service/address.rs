@@ -35,7 +35,7 @@ pub fn ensure_host_docker_internal_resolution<I: Image>(
 }
 
 /// Rewrite loopback hostnames and IPs in injected env values so a **service container** can reach
-/// the harness host. The scenario process should keep using `127.0.0.1` in [`Context`] bindings;
+/// the harness host. The scenario process should keep using `127.0.0.1` in [`Context`](crate::Context) bindings;
 /// only values passed into the container’s environment are rewritten.
 pub fn rewrite_injected_addresses_for_service_container(value: &str) -> String {
     let step_one = replace_ipv4_loopback(value);

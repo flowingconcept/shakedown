@@ -82,7 +82,7 @@ pub(crate) async fn connect_with_url(
 ///
 /// **Seed phase** ([`Resource::apply_default_seed`]): optional sqlx migrations directory, optional
 /// single `.sql` seed file (static reference data), then optional [`Self::set_seed`] closure.
-/// See [`crate::resources::user_seed`] for when to use a file vs a closure.
+/// See `crate::resources::user_seed` for when to use a file vs a closure.
 #[cfg_attr(docsrs, doc(cfg(feature = "postgres")))]
 pub struct PostgresResource {
     image: Postgres,

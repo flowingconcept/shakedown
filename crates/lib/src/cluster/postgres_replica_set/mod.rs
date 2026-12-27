@@ -1,4 +1,4 @@
-//! PostgreSQL primary + replica — suite [`resource`], [`cluster_control`], marker, [`PostgresReplicaSetOps`], [`PostgresReplicaSetHandle`].
+//! PostgreSQL primary + replica — suite `resource`, `cluster_control`, marker, [`PostgresReplicaSetOps`], [`PostgresReplicaSetHandle`].
 //!
 //! Requires **`postgres-cluster`** (`postgres` + `cluster`).
 

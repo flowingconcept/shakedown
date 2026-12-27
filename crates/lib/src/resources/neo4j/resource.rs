@@ -1,7 +1,8 @@
 use crate::error::{InfrastructureError, ScenarioId};
 use crate::resources::user_seed::{take_user_seed, Neo4jUserSeedFn, UserSeedSlot};
 use crate::resources::{
-    map_seed_error, sanitize_neo4j_database_name, Neo4jBindings, Resource, ResourceHandle,
+    map_seed_error, sanitize_neo4j_database_name, sanitize_resource_namespace, Neo4jBindings,
+    Resource, ResourceHandle,
 };
 use async_trait::async_trait;
 use neo4rs::{query, ConfigBuilder, Graph};
@@ -13,8 +14,22 @@ use tokio::sync::Mutex;
 
 const NEO4J_BOLT_PORT: u16 = 7687;
 const NEO4J_HTTP_PORT: u16 = 7474;
-/// Default image tag: Enterprise edition so each scenario can use a separate database on one broker.
-pub const DEFAULT_NEO4J_IMAGE_TAG: &str = "5-enterprise";
+/// Default image tag: Neo4j 5 **Community** Edition (no license acceptance needed).
+///
+/// Community Edition has one user database ([`NEO4J_COMMUNITY_DATABASE`]) that every scenario
+/// shares. Each scenario isolates its graph with a harness namespace on
+/// [`crate::resources::Neo4jBindings::namespace`]. Per-scenario databases need Enterprise; see
+/// [`Neo4jResource::with_enterprise_license_accepted`].
+pub const DEFAULT_NEO4J_IMAGE_TAG: &str = "5-community";
+/// Node and relationship property that stores the Community scenario namespace.
+pub const NEO4J_NAMESPACE_PROPERTY: &str = "shakedown_namespace";
+/// Image tag used when Enterprise is opted into and the tag was not overridden.
+pub const DEFAULT_NEO4J_ENTERPRISE_IMAGE_TAG: &str = "5-enterprise";
+/// The single user database scenarios share on Community Edition.
+pub const NEO4J_COMMUNITY_DATABASE: &str = "neo4j";
+/// Environment variable that opts into Neo4j Enterprise when set to `yes`
+/// (same effect as [`Neo4jResource::with_enterprise_license_accepted`]).
+pub const NEO4J_ACCEPT_LICENSE_ENV: &str = "SHAKEDOWN_NEO4J_ACCEPT_LICENSE_AGREEMENT";
 pub(crate) const SUITE_USER: &str = "neo4j";
 pub(crate) const SUITE_PASSWORD: &str = "shakedown";
 
@@ -37,9 +52,13 @@ fn suite_neo4j_mutex() -> &'static Mutex<SuiteNeo4jState> {
     SUITE_NEO4J.get_or_init(|| Mutex::new(SuiteNeo4jState::Idle))
 }
 
-fn image_fingerprint(tag_override: &Option<String>) -> String {
+fn image_fingerprint(tag_override: &Option<String>, enterprise_license_accepted: bool) -> String {
     let tag = tag_override.as_deref().unwrap_or(DEFAULT_NEO4J_IMAGE_TAG);
-    format!("neo4j:{tag}")
+    if enterprise_license_accepted {
+        format!("neo4j:{tag} (enterprise license accepted)")
+    } else {
+        format!("neo4j:{tag}")
+    }
 }
 
 fn bolt_uri(host: &str, bolt_port: u16) -> String {
@@ -98,13 +117,63 @@ async fn run_return_one_default_db(host: &str, bolt_port: u16) -> Result<(), Inf
     Ok(())
 }
 
+/// Prefix shared by every Community namespace deepened from `namespace` through
+/// [`crate::resources::Isolatable::isolate`].
+///
+/// Community `isolate` builds the sub-namespace as `{parent}_{suffix}`, and `suffix` comes from
+/// [`sanitize_resource_namespace`], which always starts with `shakedown_`. Matching
+/// `{namespace}_shakedown_` therefore covers direct and nested isolates without matching an
+/// unrelated scenario whose namespace merely extends this one (for example `{namespace}_extra`).
+pub(crate) fn community_isolated_namespace_prefix(namespace: &str) -> String {
+    format!("{namespace}_shakedown_")
+}
+
+/// Whether a stamped `shakedown_namespace` value belongs to `namespace` or to one of the
+/// sub-namespaces deepened from it by `isolate`.
+#[cfg(test)]
+pub(crate) fn community_namespace_in_cleanup_scope(stamped: &str, namespace: &str) -> bool {
+    stamped == namespace || stamped.starts_with(&community_isolated_namespace_prefix(namespace))
+}
+
+/// Community teardown statements, in execution order: relationships first, then nodes.
+///
+/// Both match the exact scenario namespace and every deepened sub-namespace. Relationships are
+/// deleted by their own `shakedown_namespace` property, so a stamped relationship survives
+/// neither when its endpoint nodes are unstamped nor when it belongs to an isolated sub-context.
+/// Parameters: `$ns` (exact namespace) and `$isolated_prefix`
+/// ([`community_isolated_namespace_prefix`]).
+pub(crate) fn community_namespace_cleanup_cypher() -> [String; 2] {
+    let prop = NEO4J_NAMESPACE_PROPERTY;
+    [
+        format!(
+            "MATCH ()-[r]->() WHERE r.`{prop}` = $ns OR r.`{prop}` STARTS WITH $isolated_prefix DELETE r"
+        ),
+        format!(
+            "MATCH (n) WHERE n.`{prop}` = $ns OR n.`{prop}` STARTS WITH $isolated_prefix DETACH DELETE n"
+        ),
+    ]
+}
+
 /// Docker-backed Neo4j using testcontainers-modules (`neo4j` image).
 ///
-/// **Suite lifecycle:** one server per process; per-scenario **database** via `CREATE DATABASE`
-/// (Neo4j 5 **Enterprise**). Default tag **`5-enterprise`** with license acceptance env.
-/// Override with [`Self::with_image_tag`] or `SHAKEDOWN_NEO4J_IMAGE_TAG`. Community Edition images
-/// do not support multiple databases — provisioning fails unless you use a single shared DB
-/// (not supported by this resource).
+/// **Suite lifecycle:** one server per process, refcounted across scenarios.
+///
+/// **Default: Community Edition** (`5-community`, no license acceptance). Community has a single
+/// user database, so every scenario gets [`NEO4J_COMMUNITY_DATABASE`]. The harness stamps
+/// [`NEO4J_NAMESPACE_PROPERTY`] from the scenario id; helpers inject `$shakedown_namespace`.
+/// Teardown deletes nodes and relationships that carry that namespace, including those in
+/// sub-namespaces deepened from it by [`crate::resources::Isolatable::isolate`].
+///
+/// **Enterprise (opt-in):** [`Self::with_enterprise_license_accepted`], or
+/// `SHAKEDOWN_NEO4J_ACCEPT_LICENSE_AGREEMENT=yes`, switches to `5-enterprise` (unless you set
+/// another tag), passes `NEO4J_ACCEPT_LICENSE_AGREEMENT=yes` to the container, and gives each
+/// scenario its own database via `CREATE DATABASE` / `DROP DATABASE`. Those flags start the
+/// Enterprise container only after you already hold rights under the
+/// [Neo4j Software Agreement](https://neo4j.com/legal-terms/software-agreement/) or the
+/// [Neo4j Software Evaluation Agreement](https://neo4j.com/legal-terms/software-eval-agreement/).
+/// Shakedown never accepts those agreements for you.
+///
+/// Override the tag with [`Self::with_image_tag`] or `SHAKEDOWN_NEO4J_IMAGE_TAG`.
 pub struct Neo4jResource {
     image_tag: Option<String>,
     holds_suite_ref: bool,
@@ -114,6 +183,9 @@ pub struct Neo4jResource {
     username: String,
     password: String,
     database_name: String,
+    namespace: String,
+    enterprise_license_accepted: bool,
+    enterprise_database: bool,
     user_seed: UserSeedSlot<Neo4jBindings>,
 }
 
@@ -129,6 +201,12 @@ impl std::fmt::Debug for Neo4jResource {
             .field("username", &self.username)
             .field("password", &"<redacted>")
             .field("database_name", &self.database_name)
+            .field("namespace", &self.namespace)
+            .field(
+                "enterprise_license_accepted",
+                &self.enterprise_license_accepted,
+            )
+            .field("enterprise_database", &self.enterprise_database)
             .field(
                 "user_seed",
                 &self
@@ -148,8 +226,8 @@ impl Default for Neo4jResource {
 }
 
 impl Neo4jResource {
-    /// Create default Docker-backed Neo4j settings (suite server started on first provision).
-    pub fn new() -> Self {
+    /// Community defaults with no process-environment overrides.
+    fn defaults() -> Self {
         Self {
             image_tag: Some(DEFAULT_NEO4J_IMAGE_TAG.to_string()),
             holds_suite_ref: false,
@@ -159,12 +237,104 @@ impl Neo4jResource {
             username: SUITE_USER.to_string(),
             password: SUITE_PASSWORD.to_string(),
             database_name: String::new(),
+            namespace: String::new(),
+            enterprise_license_accepted: false,
+            enterprise_database: false,
             user_seed: UserSeedSlot::new(None),
         }
-        .with_image_tag_from_env()
     }
 
-    /// Override the image tag (e.g. `5-enterprise` or a digest-pinned tag). Image name stays `neo4j`.
+    /// Create default Docker-backed Neo4j settings (suite server started on first provision).
+    pub fn new() -> Self {
+        Self::defaults()
+            .with_image_tag_from_env()
+            .with_license_acceptance_from_env()
+    }
+
+    /// Community resource that ignores `SHAKEDOWN_NEO4J_*` (unit tests).
+    #[cfg(test)]
+    pub(crate) fn unconfigured() -> Self {
+        Self::defaults()
+    }
+
+    fn image_is_enterprise_tag(tag: &str) -> bool {
+        tag.to_ascii_lowercase().contains("enterprise")
+    }
+
+    /// Enterprise isolation runs only when the image that will start is Enterprise and the
+    /// license flag is set. A Community image with the license flag is refused.
+    fn enterprise_mode(&self) -> Result<bool, InfrastructureError> {
+        let enterprise_image = Self::image_is_enterprise_tag(self.image_tag());
+        if enterprise_image && !self.enterprise_license_accepted {
+            return Err(InfrastructureError::Provision {
+                resource: "neo4j".into(),
+                source: Box::new(std::io::Error::other(format!(
+                    "image neo4j:{} is Neo4j Enterprise, but its license was not accepted; call \
+                     Neo4jResource::with_enterprise_license_accepted() or set \
+                     {NEO4J_ACCEPT_LICENSE_ENV}=yes after you already hold rights under the Neo4j \
+                     Software Agreement (https://neo4j.com/legal-terms/software-agreement/) or the \
+                     Neo4j Software Evaluation Agreement \
+                     (https://neo4j.com/legal-terms/software-eval-agreement/)",
+                    self.image_tag()
+                ))),
+            });
+        }
+        if !enterprise_image && self.enterprise_license_accepted {
+            return Err(InfrastructureError::Provision {
+                resource: "neo4j".into(),
+                source: Box::new(std::io::Error::other(format!(
+                    "image neo4j:{} is Neo4j Community, so Enterprise license acceptance cannot \
+                     switch isolation to CREATE DATABASE; use an Enterprise image tag or drop \
+                     with_enterprise_license_accepted / {NEO4J_ACCEPT_LICENSE_ENV}",
+                    self.image_tag()
+                ))),
+            });
+        }
+        Ok(enterprise_image && self.enterprise_license_accepted)
+    }
+
+    /// Opt into **Neo4j Enterprise**.
+    ///
+    /// Sets `NEO4J_ACCEPT_LICENSE_AGREEMENT=yes` on the container, switches the image tag to
+    /// [`DEFAULT_NEO4J_ENTERPRISE_IMAGE_TAG`] when it is still the Community default, and gives
+    /// each scenario its own database. Call this only after you already hold rights under the
+    /// [Neo4j Software Agreement](https://neo4j.com/legal-terms/software-agreement/) or the
+    /// [Neo4j Software Evaluation Agreement](https://neo4j.com/legal-terms/software-eval-agreement/).
+    pub fn with_enterprise_license_accepted(mut self) -> Self {
+        self.enterprise_license_accepted = true;
+        if self
+            .image_tag
+            .as_deref()
+            .is_none_or(|tag| tag == DEFAULT_NEO4J_IMAGE_TAG)
+        {
+            self.image_tag = Some(DEFAULT_NEO4J_ENTERPRISE_IMAGE_TAG.to_string());
+        }
+        self
+    }
+
+    /// Apply [`Self::with_enterprise_license_accepted`] when [`NEO4J_ACCEPT_LICENSE_ENV`] is `yes`
+    /// (case-insensitive). Called by [`Self::new`], so macro-registered resources can opt in too.
+    pub fn with_license_acceptance_from_env(self) -> Self {
+        match std::env::var(NEO4J_ACCEPT_LICENSE_ENV) {
+            Ok(value) if value.trim().eq_ignore_ascii_case("yes") => {
+                self.with_enterprise_license_accepted()
+            }
+            _ => self,
+        }
+    }
+
+    /// Whether this resource runs Enterprise with the license accepted (per-scenario databases).
+    pub fn enterprise_license_accepted(&self) -> bool {
+        self.enterprise_license_accepted
+    }
+
+    /// Image tag the suite server uses (`neo4j:<tag>`).
+    pub fn image_tag(&self) -> &str {
+        self.image_tag.as_deref().unwrap_or(DEFAULT_NEO4J_IMAGE_TAG)
+    }
+
+    /// Override the image tag (e.g. `5-community`, `5-enterprise` or a digest-pinned tag). Image name
+    /// stays `neo4j`. An Enterprise tag also needs [`Self::with_enterprise_license_accepted`].
     pub fn with_image_tag(mut self, tag: impl Into<String>) -> Self {
         self.image_tag = Some(tag.into());
         self
@@ -218,6 +388,8 @@ impl Neo4jResource {
             username: self.username.clone(),
             password: self.password.clone(),
             database: self.database_name.clone(),
+            namespace: self.namespace.clone(),
+            enterprise_database: self.enterprise_database,
         })
     }
 }
@@ -232,8 +404,18 @@ impl Resource for Neo4jResource {
             return Err(InfrastructureError::AlreadyProvisioned("neo4j".into()));
         }
 
-        let database_name = sanitize_neo4j_database_name(scenario_id.as_str());
-        let want_key = image_fingerprint(&self.image_tag);
+        let enterprise = self.enterprise_mode()?;
+        let database_name = if enterprise {
+            sanitize_neo4j_database_name(scenario_id.as_str())
+        } else {
+            NEO4J_COMMUNITY_DATABASE.to_string()
+        };
+        let namespace = if enterprise {
+            String::new()
+        } else {
+            sanitize_resource_namespace(scenario_id.as_str(), 63)
+        };
+        let want_key = image_fingerprint(&self.image_tag, enterprise);
 
         let mut guard = suite_neo4j_mutex().lock().await;
         let (host, bolt_port, http_port) = match &mut *guard {
@@ -245,15 +427,17 @@ impl Resource for Neo4jResource {
                     .with_password(SUITE_PASSWORD)
                     .into();
 
-                let node = neo4j_image
-                    .with_env_var("NEO4J_ACCEPT_LICENSE_AGREEMENT", "yes")
-                    .with_label(
-                        crate::docker_labels::SHAKEDOWN_DOCKER_LABEL_KEY,
-                        crate::docker_labels::SHAKEDOWN_DOCKER_LABEL_VALUE,
-                    )
-                    .start()
-                    .await
-                    .map_err(Self::map_tc_err)?;
+                let request = neo4j_image.with_label(
+                    crate::docker_labels::SHAKEDOWN_DOCKER_LABEL_KEY,
+                    crate::docker_labels::SHAKEDOWN_DOCKER_LABEL_VALUE,
+                );
+                // The Enterprise license is accepted only on the adopter's explicit opt-in.
+                let request = if enterprise {
+                    request.with_env_var("NEO4J_ACCEPT_LICENSE_AGREEMENT", "yes")
+                } else {
+                    request
+                };
+                let node = request.start().await.map_err(Self::map_tc_err)?;
 
                 let mapped_bolt = node
                     .get_host_port_ipv4(NEO4J_BOLT_PORT.tcp())
@@ -297,23 +481,25 @@ impl Resource for Neo4jResource {
         };
         drop(guard);
 
-        let system_graph = graph_system(host.as_str(), bolt_port)
-            .await
-            .map_err(|error| InfrastructureError::Provision {
-                resource: "neo4j".into(),
-                source: Box::new(std::io::Error::other(error.to_string())),
-            })?;
+        if enterprise {
+            let system_graph = graph_system(host.as_str(), bolt_port)
+                .await
+                .map_err(|error| InfrastructureError::Provision {
+                    resource: "neo4j".into(),
+                    source: Box::new(std::io::Error::other(error.to_string())),
+                })?;
 
-        let create_db_cypher = format!("CREATE DATABASE `{database_name}` WAIT");
-        if let Err(error) = system_graph.run(query(&create_db_cypher)).await {
-            return Err(InfrastructureError::Provision {
-                resource: "neo4j".into(),
-                source: Box::new(std::io::Error::other(format!(
-                    "{error} (hint: per-scenario databases require Neo4j Enterprise; \
-                     override image with SHAKEDOWN_NEO4J_IMAGE_TAG=5-enterprise or use a \
-                     Community image only if you accept degraded single-database isolation)"
-                ))),
-            });
+            let create_db_cypher = format!("CREATE DATABASE `{database_name}` WAIT");
+            if let Err(error) = system_graph.run(query(&create_db_cypher)).await {
+                return Err(InfrastructureError::Provision {
+                    resource: "neo4j".into(),
+                    source: Box::new(std::io::Error::other(format!(
+                        "{error} (hint: per-scenario databases need a Neo4j Enterprise image; \
+                         the current tag is neo4j:{})",
+                        self.image_tag()
+                    ))),
+                });
+            }
         }
 
         self.holds_suite_ref = true;
@@ -321,6 +507,8 @@ impl Resource for Neo4jResource {
         self.bolt_port = Some(bolt_port);
         self.http_port = Some(http_port);
         self.database_name = database_name.clone();
+        self.namespace = namespace.clone();
+        self.enterprise_database = enterprise;
 
         let username = self.username.clone();
         let password = self.password.clone();
@@ -336,6 +524,8 @@ impl Resource for Neo4jResource {
                 "port": bolt_port,
                 "http_port": http_port,
                 "database": database_name,
+                "namespace": namespace,
+                "enterprise_database": enterprise,
                 "username": username,
                 "password": password,
                 "bolt_url": bolt_url,
@@ -383,17 +573,35 @@ impl Resource for Neo4jResource {
             self.bolt_port = None;
             self.http_port = None;
             self.database_name.clear();
+            self.namespace.clear();
+            self.enterprise_database = false;
             return Ok(());
         }
 
         let database_name = self.database_name.clone();
+        let namespace = self.namespace.clone();
         let host = self.host.clone().unwrap_or_default();
         let bolt_port = self.bolt_port.unwrap_or(NEO4J_BOLT_PORT);
 
-        if !database_name.is_empty() {
+        if self.enterprise_database && !database_name.is_empty() {
             if let Ok(graph) = graph_system(host.as_str(), bolt_port).await {
                 let drop_cypher = format!("DROP DATABASE `{database_name}` IF EXISTS");
                 let _ = graph.run(query(&drop_cypher)).await;
+            }
+        } else if !namespace.is_empty() {
+            if let Ok(graph) =
+                graph_for_database(host.as_str(), bolt_port, NEO4J_COMMUNITY_DATABASE).await
+            {
+                let isolated_prefix = community_isolated_namespace_prefix(namespace.as_str());
+                for cleanup_cypher in community_namespace_cleanup_cypher() {
+                    let _ = graph
+                        .run(
+                            query(&cleanup_cypher)
+                                .param("ns", namespace.as_str())
+                                .param("isolated_prefix", isolated_prefix.as_str()),
+                        )
+                        .await;
+                }
             }
         }
 
@@ -422,6 +630,8 @@ impl Resource for Neo4jResource {
         self.bolt_port = None;
         self.http_port = None;
         self.database_name.clear();
+        self.namespace.clear();
+        self.enterprise_database = false;
         Ok(())
     }
 }

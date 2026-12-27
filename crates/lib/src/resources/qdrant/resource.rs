@@ -162,7 +162,7 @@ impl QdrantResource {
         }
     }
 
-    /// Override the image tag. Repository stays [`DEFAULT_QDRANT_IMAGE_REPOSITORY`].
+    /// Override the image tag. Repository stays `DEFAULT_QDRANT_IMAGE_REPOSITORY`.
     pub fn with_image_tag(mut self, tag: impl Into<String>) -> Self {
         self.image_tag = Some(tag.into());
         self

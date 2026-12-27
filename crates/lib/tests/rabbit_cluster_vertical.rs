@@ -3,7 +3,7 @@
 //! **`#[ignore]`** — run with Docker:
 //!
 //! ```text
-//! cargo test -p shakedown --features rabbitmq-cluster --test rabbit_cluster_vertical -- --ignored
+//! cargo test -p shakedown-rs --features rabbitmq-cluster --test rabbit_cluster_vertical -- --ignored
 //! ```
 
 use std::time::Duration;
@@ -21,7 +21,7 @@ struct ClusterPing {
 
 #[shakedown::test(resources = [RabbitCluster])]
 #[serial]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features rabbitmq-cluster --test rabbit_cluster_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features rabbitmq-cluster --test rabbit_cluster_vertical -- --ignored"]
 async fn rabbit_cluster_three_nodes_helpers_and_quorum_queue(ctx: &mut shakedown::Context) {
     let bindings = ctx
         .rabbit_bindings()
@@ -108,7 +108,7 @@ async fn rabbit_cluster_three_nodes_helpers_and_quorum_queue(ctx: &mut shakedown
 /// Quorum queue Raft leader moves after stopping the leader broker; publish/consume still succeeds.
 #[shakedown::test(resources = [RabbitCluster])]
 #[serial]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features rabbitmq-cluster --test rabbit_cluster_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features rabbitmq-cluster --test rabbit_cluster_vertical -- --ignored"]
 async fn rabbit_cluster_quorum_queue_leader_election_after_stop(ctx: &mut shakedown::Context) {
     let bindings = ctx
         .rabbit_bindings()

@@ -19,7 +19,7 @@ cargo test --features services
 In this repository’s own CI, the fast path is roughly:
 
 ```bash
-cargo test --features services -p shakedown
+cargo test --features services -p shakedown-rs
 ```
 
 Ignored Docker tests are **skipped** unless you pass `--include-ignored` (Cargo) or `--run-ignored all` (nextest).
@@ -29,7 +29,7 @@ Ignored Docker tests are **skipped** unless you pass `--include-ignored` (Cargo)
 Compile the features you care about and **explicitly** run ignored tests:
 
 ```bash
-cargo test -p shakedown \
+cargo test -p shakedown-rs \
   --features "kafka,postgres,mock-services,services" \
   -- --include-ignored --test-threads=1
 ```
@@ -37,7 +37,7 @@ cargo test -p shakedown \
 With [cargo-nextest](https://nexte.st/):
 
 ```bash
-cargo nextest run -p shakedown \
+cargo nextest run -p shakedown-rs \
   --features "kafka,postgres,mock-services,services" \
   --run-ignored all
 ```

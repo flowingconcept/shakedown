@@ -5,7 +5,7 @@
 //! Run explicitly with Docker:
 //!
 //! ```text
-//! cargo test -p shakedown --features outbox,postgres,kafka --test outbox_postgres -- --ignored
+//! cargo test -p shakedown-rs --features outbox,postgres,kafka --test outbox_postgres -- --ignored
 //! ```
 
 use rdkafka::config::ClientConfig;
@@ -25,7 +25,7 @@ struct OrderPlacedPayload {
 }
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features outbox,postgres,kafka --test outbox_postgres -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features outbox,postgres,kafka --test outbox_postgres -- --ignored"]
 async fn outbox_postgres_to_kafka_flow_proves_sent_and_published() {
     let mut context = Context::new();
     context.register_builtin(BuiltinResource::Postgres(

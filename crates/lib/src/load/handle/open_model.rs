@@ -42,7 +42,9 @@ where
             break;
         }
         if let Some(started) = pause_started {
-            recovery.credit_paused(started.elapsed());
+            let paused_for = started.elapsed();
+            recovery.credit_paused(paused_for);
+            next_arrival += paused_for;
         }
 
         match recovery.status(context.recorder.metrics()) {
@@ -63,7 +65,7 @@ where
 
         tokio::time::sleep_until(next_arrival).await;
 
-        dispatch_arrival(context, recovery, phase_label).await?;
+        dispatch_arrival(context, recovery, phase_label, next_arrival).await?;
         next_arrival += period;
 
         // Early exit when [`LoadHandle`] is dropped: `Drop` sends shutdown so we do not run the
@@ -108,11 +110,12 @@ where
     Ok(())
 }
 
-/// Start one arrival according to the profile's saturation policy.
+/// Start one arrival, due at `scheduled_at`, according to the profile's saturation policy.
 async fn dispatch_arrival<E, F, Fut>(
     context: &DriverContext<F>,
     recovery: &mut RecoveryWatch,
     phase_label: &str,
+    scheduled_at: Instant,
 ) -> Result<(), LoadError>
 where
     F: Fn() -> Fut + Send + Sync + 'static,
@@ -126,7 +129,7 @@ where
     let recorder = &context.recorder;
     match context.profile.saturation_policy() {
         SaturationPolicy::Drop => match context.semaphore.clone().try_acquire_owned() {
-            Ok(permit) => spawn_work_unit(context, permit),
+            Ok(permit) => spawn_work_unit(context, permit, scheduled_at),
             Err(_) => {
                 recorder.metrics().record_dropped(StdInstant::now());
                 try_emit_load_event(
@@ -140,11 +143,11 @@ where
         },
         SaturationPolicy::Queue => {
             if let Some(permit) = acquire_queued_permit(context, recovery).await? {
-                spawn_work_unit(context, permit);
+                spawn_work_unit(context, permit, scheduled_at);
             }
         }
         SaturationPolicy::Error => match context.semaphore.clone().try_acquire_owned() {
-            Ok(permit) => spawn_work_unit(context, permit),
+            Ok(permit) => spawn_work_unit(context, permit, scheduled_at),
             Err(_) => {
                 try_emit_load_event(
                     recorder.events(),
@@ -192,16 +195,28 @@ where
 }
 
 /// Run one iteration on its own task, holding `permit` until it has been recorded.
-fn spawn_work_unit<E, F, Fut>(context: &DriverContext<F>, permit: OwnedSemaphorePermit)
-where
+///
+/// Its latency is measured from `scheduled_at` (see [`super::iteration::IterationRecorder::run`]).
+fn spawn_work_unit<E, F, Fut>(
+    context: &DriverContext<F>,
+    permit: OwnedSemaphorePermit,
+    scheduled_at: Instant,
+) where
     F: Fn() -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<(), E>> + Send + 'static,
     E: std::fmt::Display + Send + 'static,
 {
     let work = context.work.clone();
     let recorder = context.recorder.clone();
-    tokio::spawn(async move {
+    let handle = tokio::spawn(async move {
         let _permit = permit;
-        recorder.run(work.as_ref(), IterationOrigin::Arrival).await;
+        recorder
+            .run(work.as_ref(), IterationOrigin::Arrival, Some(scheduled_at))
+            .await;
     });
+    context
+        .in_flight
+        .lock()
+        .expect("in-flight load tasks")
+        .push(handle);
 }

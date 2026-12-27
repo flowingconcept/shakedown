@@ -201,7 +201,7 @@ impl LoadHandle {
 
 impl Drop for LoadHandle {
     /// Ask the driver to shut down, then abort it if it is still running after
-    /// [`DRIVER_STOP_GRACE`] (immediately when there is no Tokio runtime to wait on).
+    /// `DRIVER_STOP_GRACE` (immediately when there is no Tokio runtime to wait on).
     fn drop(&mut self) {
         let _ = self.shutdown_tx.send(true);
         let Some(mut driver) = self.join_handle.take() else {
@@ -284,6 +284,7 @@ where
             shutdown_rx: shutdown_rx.clone(),
             paused: paused.clone(),
             semaphore: Arc::new(Semaphore::new(profile.max_workers())),
+            in_flight: Arc::new(std::sync::Mutex::new(Vec::new())),
         },
         phase_watch_tx,
         recovery,

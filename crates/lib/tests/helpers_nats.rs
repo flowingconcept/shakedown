@@ -3,13 +3,13 @@
 //! Built with `--features nats`. **`#[ignore]`** unless `--ignored`.
 //!
 //! ```text
-//! cargo test -p shakedown --features nats --test helpers_nats -- --ignored
+//! cargo test -p shakedown-rs --features nats --test helpers_nats -- --ignored
 //! ```
 //!
 //! Parallel isolation (pair with `--test-threads=2` and filter `parallel_same_logical`):
 //!
 //! ```text
-//! cargo test -p shakedown --features nats --test helpers_nats -- --ignored --test-threads=2 parallel_same_logical
+//! cargo test -p shakedown-rs --features nats --test helpers_nats -- --ignored --test-threads=2 parallel_same_logical
 //! ```
 
 use std::time::Duration;
@@ -17,7 +17,7 @@ use std::time::Duration;
 use bytes::Bytes;
 
 #[shakedown::test(resources = [Nats])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features nats --test helpers_nats -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features nats --test helpers_nats -- --ignored"]
 async fn nats_helpers_publish_and_await_fresh_subject(ctx: &mut shakedown::Context) {
     // Given: a fresh NATS subject where no subscriber exists yet — core NATS drops messages
     // published before a subscriber is registered. publish_and_await subscribes first to avoid
@@ -37,7 +37,7 @@ async fn nats_helpers_publish_and_await_fresh_subject(ctx: &mut shakedown::Conte
 }
 
 #[shakedown::test(resources = [Nats])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features nats --test helpers_nats -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features nats --test helpers_nats -- --ignored"]
 async fn nats_helpers_parallel_same_logical_subject_a(ctx: &mut shakedown::Context) {
     let payload: &[u8] = b"parallel-nats-a";
     let consumed = ctx
@@ -50,7 +50,7 @@ async fn nats_helpers_parallel_same_logical_subject_a(ctx: &mut shakedown::Conte
 }
 
 #[shakedown::test(resources = [Nats])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features nats --test helpers_nats -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features nats --test helpers_nats -- --ignored"]
 async fn nats_helpers_parallel_same_logical_subject_b(ctx: &mut shakedown::Context) {
     let payload: &[u8] = b"parallel-nats-b";
     let consumed = ctx
@@ -63,7 +63,7 @@ async fn nats_helpers_parallel_same_logical_subject_b(ctx: &mut shakedown::Conte
 }
 
 #[shakedown::test(resources = [Nats])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features nats --test helpers_nats -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features nats --test helpers_nats -- --ignored"]
 async fn nats_helpers_publish_then_subscribe(ctx: &mut shakedown::Context) {
     let bindings = ctx.nats_bindings().expect("nats bindings");
     let connection_url = bindings.connection_url.clone();

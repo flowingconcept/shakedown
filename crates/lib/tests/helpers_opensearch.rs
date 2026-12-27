@@ -3,11 +3,11 @@
 //! Built with `--features opensearch`. **`#[ignore]`** unless `--ignored`.
 //!
 //! ```text
-//! cargo test -p shakedown --features opensearch --test helpers_opensearch -- --ignored
+//! cargo test -p shakedown-rs --features opensearch --test helpers_opensearch -- --ignored
 //! ```
 
 #[shakedown::test(resources = [OpenSearch])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features opensearch --test helpers_opensearch -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features opensearch --test helpers_opensearch -- --ignored"]
 async fn opensearch_helpers_index_search(ctx: &mut shakedown::Context) {
     ctx.opensearch()
         .expect("opensearch helpers")

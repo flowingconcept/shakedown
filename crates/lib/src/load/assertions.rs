@@ -133,38 +133,44 @@ impl<'a> LoadMetricsAssertBuilder<'a> {
     }
 
     /// p99 latency must be at most `limit` (inclusive SLO ceiling).
+    ///
+    /// Fails when the success histogram for this window is empty.
     pub fn p99_under(&self, limit: Duration) -> Result<&Self, ShakedownError> {
-        let measured = self.metrics.p99();
-        let measured_s = format_duration(measured);
-        let threshold_s = format_duration(limit);
-        self.check(
-            "p99",
-            measured_s,
-            format!("<= {threshold_s}"),
-            measured <= limit,
-        )
+        self.latency_under("p99", self.metrics.p99(), limit)
     }
 
     /// p95 latency must be at most `limit`.
+    ///
+    /// Fails when the success histogram for this window is empty.
     pub fn p95_under(&self, limit: Duration) -> Result<&Self, ShakedownError> {
-        let measured = self.metrics.p95();
-        let measured_s = format_duration(measured);
-        let threshold_s = format_duration(limit);
-        self.check(
-            "p95",
-            measured_s,
-            format!("<= {threshold_s}"),
-            measured <= limit,
-        )
+        self.latency_under("p95", self.metrics.p95(), limit)
     }
 
     /// p50 latency must be at most `limit`.
+    ///
+    /// Fails when the success histogram for this window is empty.
     pub fn p50_under(&self, limit: Duration) -> Result<&Self, ShakedownError> {
-        let measured = self.metrics.p50();
-        let measured_s = format_duration(measured);
+        self.latency_under("p50", self.metrics.p50(), limit)
+    }
+
+    fn latency_under(
+        &self,
+        metric: &str,
+        measured: Duration,
+        limit: Duration,
+    ) -> Result<&Self, ShakedownError> {
         let threshold_s = format_duration(limit);
+        if self.metrics.successful_operations() == 0 {
+            return self.check(
+                metric,
+                "no successful iterations".to_string(),
+                format!("<= {threshold_s}"),
+                false,
+            );
+        }
+        let measured_s = format_duration(measured);
         self.check(
-            "p50",
+            metric,
             measured_s,
             format!("<= {threshold_s}"),
             measured <= limit,

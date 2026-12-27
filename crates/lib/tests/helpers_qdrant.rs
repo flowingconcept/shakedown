@@ -3,14 +3,14 @@
 //! Built with `--features qdrant`. **`#[ignore]`** unless `--ignored`.
 //!
 //! ```text
-//! cargo test -p shakedown --features qdrant --test helpers_qdrant -- --ignored
+//! cargo test -p shakedown-rs --features qdrant --test helpers_qdrant -- --ignored
 //! ```
 
 use qdrant_client::qdrant::Distance;
 use qdrant_client::Payload;
 
 #[shakedown::test(resources = [Qdrant])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features qdrant --test helpers_qdrant -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features qdrant --test helpers_qdrant -- --ignored"]
 async fn qdrant_helpers_upsert_search(ctx: &mut shakedown::Context) {
     ctx.qdrant()
         .expect("qdrant helpers")

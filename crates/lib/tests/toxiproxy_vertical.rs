@@ -6,7 +6,7 @@
 //! With Docker available:
 //!
 //! ```text
-//! cargo test -p shakedown --features fault-injection --test toxiproxy_vertical -- --ignored
+//! cargo test -p shakedown-rs --features fault-injection --test toxiproxy_vertical -- --ignored
 //! ```
 
 use shakedown::{
@@ -15,7 +15,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features fault-injection --test toxiproxy_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features fault-injection --test toxiproxy_vertical -- --ignored"]
 async fn toxiproxy_provisions_version_ready_and_teardown_clears_proxies() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::Toxiproxy(

@@ -328,6 +328,11 @@ async fn load_run_report_round_trip() {
                 assert_eq!(decoded.scenario_id, "us008_report_rt");
                 assert_eq!(decoded.load_name, "rep");
                 assert!(!decoded.histogram_v2_base64.is_empty());
+                assert_eq!(decoded.metrics.p999_ns, metrics.p999().as_nanos() as u64);
+                assert!(decoded
+                    .metrics
+                    .latency_definition
+                    .contains("successful iterations only"));
                 Ok::<(), ShakedownError>(())
             })
         },

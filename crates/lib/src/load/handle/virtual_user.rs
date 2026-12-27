@@ -45,6 +45,7 @@ pub(super) async fn run_virtual_user<E, F, Fut>(
             .run(
                 work.as_ref(),
                 IterationOrigin::VirtualUser(virtual_user_index),
+                None,
             )
             .await;
     }

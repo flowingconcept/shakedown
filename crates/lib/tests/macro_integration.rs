@@ -6,7 +6,7 @@
 //! (ignored by default; requires Docker). Run it with:
 //!
 //! ```text
-//! cargo test -p shakedown --features kafka macro_kafka -- --ignored
+//! cargo test -p shakedown-rs --features kafka macro_kafka -- --ignored
 //! ```
 
 use shakedown::{BuiltinResource, FakeResource, RegisteredResource, ScenarioKind};

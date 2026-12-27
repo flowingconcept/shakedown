@@ -22,7 +22,12 @@ jobs:
       - uses: actions/checkout@v4
 
       - name: Add swap (linker headroom)
+        # ubuntu-latest images already ship an active /swapfile; fallocate on an active swap file
+        # fails with "Text file busy". Turn it off first, then grow it to 8G and turn it back on.
         run: |
+          if sudo swapon --show=NAME --noheadings | grep -qx /swapfile; then
+            sudo swapoff /swapfile
+          fi
           sudo fallocate -l 8G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
@@ -44,6 +49,6 @@ jobs:
 
       - name: All vertical integration tests (Docker + ignored)
         run: >-
-          cargo nextest run -p shakedown --all-features
+          cargo nextest run -p shakedown-rs --all-features
           -E 'binary(/vertical/)'
           --run-ignored all

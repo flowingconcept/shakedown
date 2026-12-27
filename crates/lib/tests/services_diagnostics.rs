@@ -6,7 +6,7 @@
 //! and the in-scenario label/correlation check still prove diagnostics wiring.
 //!
 //! ```text
-//! cargo test -p shakedown --features services --test services_diagnostics -- --ignored
+//! cargo test -p shakedown-rs --features services --test services_diagnostics -- --ignored
 //! ```
 
 #[cfg(not(feature = "no-diagnostics"))]
@@ -24,7 +24,7 @@ mod diagnostics_service_tests {
     use std::collections::HashMap;
 
     #[tokio::test]
-    #[ignore = "requires Docker; run: cargo test -p shakedown --features services --test services_diagnostics -- --ignored"]
+    #[ignore = "requires Docker; run: cargo test -p shakedown-rs --features services --test services_diagnostics -- --ignored"]
     async fn service_container_appears_in_merged_diagnostics() {
         // Given stats interval tightened and a labeled whoami service registered for the scenario
         std::env::set_var("SHAKEDOWN_STATS_INTERVAL_MS", "150");

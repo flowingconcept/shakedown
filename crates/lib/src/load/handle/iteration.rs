@@ -66,22 +66,38 @@ impl IterationRecorder {
 
     /// Run `work` once and record its latency and outcome.
     ///
+    /// `scheduled_at` is when an open-model arrival was due. Latency then runs from that moment to
+    /// completion, so the time the arrival waited for a worker (and any scheduler lag) is part of
+    /// it, which avoids coordinated omission; the work alone is recorded as service time.
+    /// Closed-model iterations pass `None`: their latency is their service time.
+    ///
     /// A failure also adds a timeline row naming `origin`. Afterwards the rolling error rate is
     /// compared with the alert threshold, emitting a row only when it crosses upward.
-    pub(super) async fn run<E, F, Fut>(&self, work: &F, origin: IterationOrigin)
-    where
+    pub(super) async fn run<E, F, Fut>(
+        &self,
+        work: &F,
+        origin: IterationOrigin,
+        scheduled_at: Option<tokio::time::Instant>,
+    ) where
         F: Fn() -> Fut,
         Fut: Future<Output = Result<(), E>>,
         E: std::fmt::Display,
     {
+        let queue_delay = scheduled_at
+            .map(|scheduled| tokio::time::Instant::now().saturating_duration_since(scheduled))
+            .unwrap_or_default();
         let start = Instant::now();
         let result = work().await;
         let completed_at = Instant::now();
-        let latency = start.elapsed();
+        let service_time = completed_at.saturating_duration_since(start);
+        let latency = service_time + queue_delay;
         match result {
-            Ok(()) => self.metrics.record_success(completed_at, latency),
+            Ok(()) => self
+                .metrics
+                .record_success_timed(completed_at, latency, service_time),
             Err(error) => {
-                self.metrics.record_failure(completed_at, latency);
+                self.metrics
+                    .record_failure_timed(completed_at, latency, service_time);
                 let message = match origin {
                     IterationOrigin::Arrival => format!("iteration failed: {error}"),
                     IterationOrigin::VirtualUser(index) => {

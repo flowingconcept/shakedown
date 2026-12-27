@@ -3,7 +3,7 @@
 //! Built with `--features valkey`. **`#[ignore]`** so default `cargo test` skips Docker.
 //!
 //! ```text
-//! cargo test -p shakedown --features valkey --test valkey_vertical -- --ignored
+//! cargo test -p shakedown-rs --features valkey --test valkey_vertical -- --ignored
 //! ```
 
 use shakedown::{
@@ -11,7 +11,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features valkey --test valkey_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features valkey --test valkey_vertical -- --ignored"]
 async fn valkey_provisions_and_sets_bindings() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::Valkey(

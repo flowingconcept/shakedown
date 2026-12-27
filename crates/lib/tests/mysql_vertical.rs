@@ -6,14 +6,14 @@
 //! With Docker available:
 //!
 //! ```text
-//! cargo test -p shakedown --features mysql mysql_vertical -- --ignored
+//! cargo test -p shakedown-rs --features mysql mysql_vertical -- --ignored
 //! ```
 
 use mysql_async::prelude::Queryable;
 use shakedown::{run_scenario, BuiltinResource, Context, EventLog, MysqlResource};
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features mysql mysql_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features mysql mysql_vertical -- --ignored"]
 async fn mysql_provisions_and_writes_reads_row() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::Mysql(

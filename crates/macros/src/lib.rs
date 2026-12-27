@@ -1,7 +1,7 @@
 //! Procedural macros for the `shakedown` test harness.
 //!
 //! Attributes and helpers that expand into `#[tokio::test]` async tests wired to
-//! [`shakedown::run_scenario`](https://docs.rs/shakedown/latest/shakedown/fn.run_scenario.html),
+//! [`shakedown::run_scenario`](https://docs.rs/shakedown-rs/latest/shakedown/fn.run_scenario.html),
 //! plus optional compile-time resource registration.
 //!
 //! Tests should not duplicate `Context::new`, `EventLog::new`, and scenario wiring in every
@@ -10,16 +10,12 @@
 //! **Macros (public API):**
 //! - [`test`] — standard scenario tests; optional `resources = [...]` registers builtins when the
 //!   matching `shakedown` crate features are enabled.
-//! - [`faulty_test`] — same as [`test`], but sets [`shakedown::ScenarioKind::Faulty`](https://docs.rs/shakedown/latest/shakedown/enum.ScenarioKind.html)
+//! - [`faulty_test`] — same as [`test`], but sets [`shakedown::ScenarioKind::Faulty`](https://docs.rs/shakedown-rs/latest/shakedown/enum.ScenarioKind.html)
 //!   for fault-injection / degraded-mode scenarios.
-//! - [`register_resource`] — reserved pass-through (no expansion yet); future: resource self-registration.
-//! - [`default_greeting`] — tiny proc-macro demo for crate smoke tests.
 
 use proc_macro::TokenStream as ProcMacroTokenStream;
 
-mod default_greeting;
 mod faulty_test;
-mod register_resource;
 mod resource_registration;
 mod signature;
 mod test;
@@ -27,10 +23,10 @@ mod test;
 /// Declarative entry point for a **normal** Shakedown scenario test.
 ///
 /// An attribute you place on an `async fn` so the macro expands it into a `#[tokio::test]`
-/// that constructs [`shakedown::Context`](https://docs.rs/shakedown/latest/shakedown/struct.Context.html),
-/// an [`shakedown::EventLog`](https://docs.rs/shakedown/latest/shakedown/event/struct.EventLog.html),
+/// that constructs [`shakedown::Context`](https://docs.rs/shakedown-rs/latest/shakedown/struct.Context.html),
+/// an [`shakedown::EventLog`](https://docs.rs/shakedown-rs/latest/shakedown/event/struct.EventLog.html),
 /// optionally pre-registers builtin resources, then runs your body inside
-/// [`shakedown::run_scenario`](https://docs.rs/shakedown/latest/shakedown/fn.run_scenario.html).
+/// [`shakedown::run_scenario`](https://docs.rs/shakedown-rs/latest/shakedown/fn.run_scenario.html).
 ///
 /// # Order of operations
 ///
@@ -39,11 +35,11 @@ mod test;
 /// 1. **`resources`** — builtins from `resources = [...]` are registered on a fresh context (macro expansion).
 ///    SQL resources can declare schema and static seed files here, e.g.
 ///    `Postgres(migrations = "./migrations", seed = "./seed.sql")` — paths are relative to the test crate's
-///    `CARGO_MANIFEST_DIR` and are wired into [`shakedown::PostgresResource::with_migrations_path`](https://docs.rs/shakedown/latest/shakedown/struct.PostgresResource.html).
-///    Migrations run inside each resource's [`Resource::apply_default_seed`](https://docs.rs/shakedown/latest/shakedown/trait.Resource.html#tymethod.apply_default_seed)
-///    (before programmatic [`set_seed`](https://docs.rs/shakedown/latest/shakedown/struct.PostgresResource.html#method.set_seed) closures).
+///    `CARGO_MANIFEST_DIR` and are wired into [`shakedown::PostgresResource::with_migrations_path`](https://docs.rs/shakedown-rs/latest/shakedown/struct.PostgresResource.html).
+///    Migrations run inside each resource's [`Resource::apply_default_seed`](https://docs.rs/shakedown-rs/latest/shakedown/trait.Resource.html#tymethod.apply_default_seed)
+///    (before programmatic [`set_seed`](https://docs.rs/shakedown-rs/latest/shakedown/struct.PostgresResource.html#method.set_seed) closures).
 /// 2. **`prelude`** — optional `prelude = { ... }` runs next (register HTTP mocks, `ServiceUnderTest`, etc.).
-///    This happens **before** [`run_scenario`](https://docs.rs/shakedown/latest/shakedown/fn.run_scenario.html)
+///    This happens **before** [`run_scenario`](https://docs.rs/shakedown-rs/latest/shakedown/fn.run_scenario.html)
 ///    so everything is wired on `ctx` when the harness starts.
 /// 3. **`run_scenario`** then runs **provision** and **readiness** for registered resources, **seed**
 ///    (`apply_default_seed`), **mocks** (mock HTTP/gRPC listeners start), **services** (service-under-test
@@ -59,9 +55,9 @@ mod test;
 ///   …) on `ctx` before your code runs; each name requires the matching feature on the `shakedown`
 ///   dependency (e.g. `kafka` for `Kafka`). Any other identifier or expression (e.g.
 ///   `crate::my_tests::VaultDevResource::new()`) is passed to `ctx.register_extension` and must
-///   evaluate to a type implementing [`shakedown::Resource`](https://docs.rs/shakedown/latest/shakedown/resources/trait.Resource.html).
+///   evaluate to a type implementing [`shakedown::Resource`](https://docs.rs/shakedown-rs/latest/shakedown/resources/trait.Resource.html).
 /// - **`prelude = { ... }`** — statements run on `ctx` after resource registration and before
-///   [`shakedown::run_scenario`](https://docs.rs/shakedown/latest/shakedown/fn.run_scenario.html)
+///   [`shakedown::run_scenario`](https://docs.rs/shakedown-rs/latest/shakedown/fn.run_scenario.html)
 ///   (e.g. register HTTP/gRPC mock services, which must complete before the harness starts mock listeners).
 /// - **`ignore = true | false`** — optional override for automatic `#[ignore]` on the generated
 ///   `#[tokio::test]`. When `resources = [...]` is non-empty, the macro emits `#[ignore]` by default
@@ -82,7 +78,7 @@ mod test;
 /// - `#[shakedown::test(resources = [Fake, Kafka])]` — also registers Kafka when the `shakedown`
 ///   dependency enables the `kafka` feature.
 /// - `#[shakedown::test(resources = [Fake, crate::my_module::CustomResource::new()])]` — builtins
-///   and custom [`Resource`](https://docs.rs/shakedown/latest/shakedown/resources/trait.Resource.html)
+///   and custom [`Resource`](https://docs.rs/shakedown-rs/latest/shakedown/resources/trait.Resource.html)
 ///   implementations in one list.
 /// - `#[shakedown::test(prelude = { ctx.register_http_mock_service("api", stub).unwrap(); })]` —
 ///   runs the block before the scenario lifecycle (after `resources` registration).
@@ -113,7 +109,7 @@ pub fn test(attr: ProcMacroTokenStream, item: ProcMacroTokenStream) -> ProcMacro
 ///
 /// Same expansion as [`test`] — `#[tokio::test]`, fresh `Context` and `EventLog`, optional
 /// `resources = [ ... ]`, then `run_scenario` — except the Shakedown sets
-/// [`shakedown::ScenarioKind::Faulty`](https://docs.rs/shakedown/latest/shakedown/enum.ScenarioKind.html)
+/// [`shakedown::ScenarioKind::Faulty`](https://docs.rs/shakedown-rs/latest/shakedown/enum.ScenarioKind.html)
 /// on the context **before** the scenario runs.
 ///
 /// **Unlocks when used:**
@@ -134,33 +130,4 @@ pub fn test(attr: ProcMacroTokenStream, item: ProcMacroTokenStream) -> ProcMacro
 #[proc_macro_attribute]
 pub fn faulty_test(attr: ProcMacroTokenStream, item: ProcMacroTokenStream) -> ProcMacroTokenStream {
     faulty_test::expand(attr.into(), item.into()).into()
-}
-
-/// Placeholder attribute for **resource self-registration** (not implemented yet).
-///
-/// A no-op attribute that expands to its input item unchanged. It exists so API shape can be
-/// reserved early. **Reserved for a future release — not part of the 0.1 contract.** Do not
-/// build production tests that depend on this attribute doing anything beyond a pass-through.
-///
-/// Use only if you want to annotate types or modules in preparation for future Shakedown integration.
-///
-/// Will unlock (planned): attaching metadata to `Resource` implementations so the Shakedown can
-/// discover and register them without listing every type in `resources = [...]` at the test site.
-#[proc_macro_attribute]
-pub fn register_resource(
-    _attr: ProcMacroTokenStream,
-    item: ProcMacroTokenStream,
-) -> ProcMacroTokenStream {
-    register_resource::expand(_attr.into(), item.into()).into()
-}
-
-/// Minimal **function-like** proc-macro used for crate smoke tests and examples.
-///
-/// Expands to the string literal `"Hello, shakedown!"` (no configurable input).
-///
-/// Unlocks when used: a quick compile-time check that the `shakedown-macros` crate is linked
-/// and procedural macros resolve correctly; not intended for production scenario code.
-#[proc_macro]
-pub fn default_greeting(_input: ProcMacroTokenStream) -> ProcMacroTokenStream {
-    default_greeting::expand(_input.into()).into()
 }

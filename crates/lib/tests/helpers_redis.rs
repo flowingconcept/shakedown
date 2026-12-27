@@ -3,11 +3,11 @@
 //! Built with `--features redis`. **`#[ignore]`** unless `--ignored`.
 //!
 //! ```text
-//! cargo test -p shakedown --features redis --test helpers_redis -- --ignored
+//! cargo test -p shakedown-rs --features redis --test helpers_redis -- --ignored
 //! ```
 
 #[shakedown::test(resources = [Redis])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features redis --test helpers_redis -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features redis --test helpers_redis -- --ignored"]
 async fn redis_helpers_set_then_assert(ctx: &mut shakedown::Context) {
     ctx.redis()
         .expect("redis helpers")

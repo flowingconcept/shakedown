@@ -47,7 +47,7 @@
 //! The [`#[shakedown::test]`](crate::test) attribute registers resources and runs your scenario
 //! on the Tokio test runtime. The example below uses [`BuiltinResource::Fake`]
 //! so it compiles with default features (no Docker). For in-memory SQL with no container runtime,
-//! enable the `sqlite` feature and `resources = [Sqlite]`. See [`README.md`](../README.md).
+//! enable the `sqlite` feature and `resources = [Sqlite]`. See [`README.md`](https://github.com/sebastianconcept/shakedown/blob/master/crates/lib/README.md).
 //!
 //! For full manual control, call [`run_scenario`] with a [`Context`], a scenario id, an async
 //! closure, and an [`EventLog`].
@@ -58,7 +58,7 @@
 //! `#[ignore]` in CI unless the job passes `--include-ignored` (Cargo) or `--run-ignored all`
 //! (nextest). **`diagnostics`** is pulled in with Docker-backed resource features unless you set
 //! **`no-diagnostics`**. The six-category **bindings-as-bridge** table, CI split, and parallelism
-//! guidance are in [`README.md`](../README.md).
+//! guidance are in [`README.md`](https://github.com/sebastianconcept/shakedown/blob/master/crates/lib/README.md).
 //!
 //! ```rust
 //! use shakedown::Context;
@@ -82,7 +82,7 @@
 //! `sqlx` (pools + [`sqlx::migrate::Migrator`] integration with `postgres` / `sqlite`),
 //! `fault-injection`, `load`, `services`, `cluster`, and engine-specific cluster flags such as
 //! `kafka-cluster` or `postgres-cluster`. The full matrix, CI guidance, and operator workflows
-//! are documented in [`README.md`](../README.md).
+//! are documented in [`README.md`](https://github.com/sebastianconcept/shakedown/blob/master/crates/lib/README.md).
 //!
 //! ## What this crate provides
 //!
@@ -128,14 +128,13 @@
 //!
 //! ## See also
 //!
-//! The workspace [`docs/README.md`](../../docs/README.md) points maintainers at notes kept
+//! The workspace [`docs/README.md`](https://github.com/sebastianconcept/shakedown/blob/master/docs/README.md) points maintainers at notes kept
 //! alongside this repository.
 
 #![warn(missing_docs)]
-// Crate docs and module docs link to feature-gated items, optional dependencies (e.g. `sqlx`), and
-// re-exports that are absent under `cargo doc`'s default feature set. Fixing every link for every
-// feature matrix is not practical; keep rustdoc warning-clean for the common doc build.
-#![allow(rustdoc::broken_intra_doc_links, rustdoc::private_intra_doc_links)]
+// docs.rs builds with `all` features and `--cfg docsrs` (see `Cargo.toml`): show which feature
+// enables each gated item.
+#![cfg_attr(docsrs, feature(doc_cfg))]
 // `async_trait` puts a bare `#[must_use]` on the boxed future, which Clippy also treats as must-use.
 #![allow(clippy::double_must_use)]
 
@@ -541,43 +540,6 @@ pub use crate::outbox::{Outbox, OutboxEntry, OutboxRowState};
 /// Re-exported so callers depend only on `shakedown`. The macro crate does not depend on this
 /// library (avoids cycles); generated code refers to `::shakedown::…` resolved at the call site.
 pub use shakedown_macros::{faulty_test, test};
-
-/// Re-export the pinned `rdkafka` crate so consumers inherit the exact version used internally.
-///
-/// Enable the `kafka` feature and write `use shakedown::rdkafka::…` instead of declaring a
-/// separate `rdkafka` dependency. This prevents version skew between the harness and test code.
-#[cfg(feature = "kafka")]
-pub use rdkafka;
-
-/// Re-export the pinned `redis` crate so consumers inherit the exact version used internally.
-///
-/// Enable the `redis` or `valkey` feature and write `use shakedown::redis::…` instead of
-/// declaring a separate `redis` dependency.
-#[cfg(any(feature = "redis", feature = "valkey"))]
-pub use redis;
-
-/// Re-export the pinned `mongodb` crate so consumers inherit the exact version used internally.
-///
-/// Enable the `mongodb` feature and write `use shakedown::mongodb::…` instead of declaring a
-/// separate `mongodb` dependency.
-#[cfg(feature = "mongodb")]
-pub use mongodb;
-
-/// Re-export the pinned `lapin` crate so consumers inherit the exact version used internally.
-///
-/// Enable the `rabbitmq` feature and write `use shakedown::lapin::…` instead of declaring a
-/// separate `lapin` dependency.
-#[cfg(feature = "rabbitmq")]
-pub use lapin;
-
-/// Re-export the pinned `sqlx` crate so consumers inherit the exact version used internally.
-///
-/// Enable the `sqlx` feature and write `use shakedown::sqlx::…` (for example
-/// `sqlx::migrate::Migrator` with `Postgres(migrations = "…")` on `#[shakedown::test]` or
-/// [`crate::PostgresResource::with_migrations_path`](crate::PostgresResource::with_migrations_path)
-/// instead of declaring a separate `sqlx` dependency.
-#[cfg(feature = "sqlx")]
-pub use sqlx;
 
 #[cfg(test)]
 mod tests {

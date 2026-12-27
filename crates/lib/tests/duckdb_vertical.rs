@@ -1,4 +1,4 @@
-//! DuckDB in-process resource: no Docker. Run with `cargo test -p shakedown --features duckdb`.
+//! DuckDB in-process resource: no Docker. Run with `cargo test -p shakedown-rs --features duckdb`.
 
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};

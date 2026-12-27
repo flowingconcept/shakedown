@@ -2,7 +2,7 @@
 
 Prove a system is safe to promote by running realistic scenarios against the real stack: provision, seed, exercise, assert, then tear down with evidence you can trust in CI.
 
-This is the operator README for the `shakedown` crate: features, CI, helpers, and day-to-day workflows. For the short product pitch and a no-Docker quick start, see the [workspace README](../../README.md).
+This is the operator README for package **`shakedown-rs`**. Adopters depend on `shakedown-rs`, import the library crate as `shakedown` (`use shakedown::…`, `#[shakedown::test]`), and pass `-p shakedown-rs` to Cargo. For the short product pitch and a no-Docker quick start, see the [workspace README](../../README.md).
 
 ## Overview
 
@@ -13,7 +13,7 @@ This is the operator README for the `shakedown` crate: features, CI, helpers, an
 
 ## Where to start
 
-- **Minimal features:** enable only the Cargo features your scenarios need (see [Cargo features](#cargo-features) and the [crate root docs](src/lib.rs)). Default `cargo test -p shakedown` stays Docker-free. Engines such as `kafka` or `postgres` pull in Docker-backed resources and, unless you opt out with **`no-diagnostics`**, the **`diagnostics`** feature (bollard) for container observability.
+- **Minimal features:** enable only the Cargo features your scenarios need (see [Cargo features](#cargo-features) and the [crate root docs](src/lib.rs)). Default `cargo test -p shakedown-rs` stays Docker-free. Engines such as `kafka` or `postgres` pull in Docker-backed resources and, unless you opt out with **`no-diagnostics`**, the **`diagnostics`** feature (bollard) for container observability.
 - **Diagnostics:** Docker-backed resource features imply `diagnostics`. Set **`no-diagnostics`** when you cannot depend on the Docker socket API. Details: [Infrastructure diagnostics (bollard)](#infrastructure-diagnostics-bollard).
 - **Bindings vs helpers:** [Using your existing drivers](#using-your-existing-drivers-bindings-as-bridge) and [Typed helpers](#typed-helpers) (three patterns: bindings-only, helpers, outbox).
 
@@ -23,14 +23,14 @@ Shakedown does not replace your database drivers or message clients. It **provis
 
 | Category | Harness surface | You bring |
 |----------|-----------------|-----------|
-| **SQL** | [`PostgresBindings`](src/resources.rs), [`MariaDbBindings`](src/resources.rs), [`MysqlBindings`](src/resources.rs), [`SqliteBindings`](src/resources.rs); TimescaleDB uses Postgres-shaped [`PostgresBindings`](src/resources.rs) via [`Context::timescaledb_bindings`](src/lifecycle/mod.rs) and [`TimescaledbHelpers`](src/resources/timescaledb/helpers.rs) | `tokio-postgres`, `sqlx`, `rusqlite`, … |
-| **Message buses** | [`KafkaBindings`](src/resources.rs), [`RabbitBindings`](src/resources.rs), [`NatsBindings`](src/resources.rs) | `rdkafka`, `lapin`, `async-nats`, … |
-| **Cache / KV** | [`RedisBindings`](src/resources.rs) (Redis and Valkey share this type) | `redis` crate, … |
-| **Document / graph** | [`MongoBindings`](src/resources.rs), [`Neo4jBindings`](src/resources.rs), [`DuckDbBindings`](src/resources.rs) | Official MongoDB driver, `neo4rs`, `duckdb`, … |
+| **SQL** | [`PostgresBindings`](src/resources/mod.rs), [`MariaDbBindings`](src/resources/mod.rs), [`MysqlBindings`](src/resources/mod.rs), [`SqliteBindings`](src/resources/mod.rs); TimescaleDB uses Postgres-shaped [`PostgresBindings`](src/resources/mod.rs) via [`Context::timescaledb_bindings`](src/lifecycle/mod.rs) and [`TimescaledbHelpers`](src/resources/timescaledb/helpers.rs) | `tokio-postgres`, `sqlx`, `rusqlite`, … |
+| **Message buses** | [`KafkaBindings`](src/resources/mod.rs), [`RabbitBindings`](src/resources/mod.rs), [`NatsBindings`](src/resources/mod.rs) | `rdkafka`, `lapin`, `async-nats`, … |
+| **Cache / KV** | [`RedisBindings`](src/resources/mod.rs) (Redis and Valkey share this type) | `redis` crate, … |
+| **Document / graph** | [`MongoBindings`](src/resources/mod.rs), [`Neo4jBindings`](src/resources/mod.rs), [`DuckDbBindings`](src/resources/mod.rs) | Official MongoDB driver, `neo4rs`, `duckdb`, … |
 | **Search / vector** | Elasticsearch, OpenSearch, Qdrant, Weaviate bindings and helpers — see [Extra infrastructure features](#extra-infrastructure-features-extra-infra) | `reqwest`, `qdrant-client`, … |
-| **Time-series / analytical** | [`InfluxDbBindings`](src/resources.rs); TimescaleDB via [`Context::timescaledb_bindings`](src/lifecycle/mod.rs) | Influx HTTP client, SQL client for Timescale |
+| **Time-series / analytical** | [`InfluxDbBindings`](src/resources/mod.rs); TimescaleDB via [`Context::timescaledb_bindings`](src/lifecycle/mod.rs) | Influx HTTP client, SQL client for Timescale |
 
-**Reference data and seeding:** There is no first-party Shakedown seeding trait in this release. Load reference data and schema in scenario code using helpers, `*_bindings()` plus your own clients, resource `migrations` / `seed` paths on `#[shakedown::test(resources = [...])]`, or [`Resource::set_seed`](src/resources.rs) closures. The harness owns isolation and lifecycle, not a shared fixture-file format.
+**Reference data and seeding:** There is no first-party Shakedown seeding trait in this release. Load reference data and schema in scenario code using helpers, `*_bindings()` plus your own clients, resource `migrations` / `seed` paths on `#[shakedown::test(resources = [...])]`, or [`Resource::set_seed`](src/resources/mod.rs) closures. The harness owns isolation and lifecycle, not a shared fixture-file format.
 
 ## Workspace layout
 
@@ -43,8 +43,8 @@ shakedown/
 
 ## Extension points
 
-- **[`Resource`](src/resources.rs) trait** — this is how engines plug in. Implement it for new infrastructure (with `async_trait` for `Box<dyn Resource>` extensions).
-- **`Context::register_builtin` / `register_extension`** — wire first-party or third-party [`Resource`](src/resources.rs)s.
+- **[`Resource`](src/resources/mod.rs) trait** — this is how engines plug in. Implement it for new infrastructure (with `async_trait` for `Box<dyn Resource>` extensions).
+- **`Context::register_builtin` / `register_extension`** — wire first-party or third-party [`Resource`](src/resources/mod.rs)s.
 - **[`EnvironmentBackend`](src/lifecycle/mod.rs)** — not how engines plug in. See [Not part of the 0.1.0 contract](#not-part-of-the-010-contract).
 
 ## Not part of the 0.1.0 contract
@@ -52,8 +52,7 @@ shakedown/
 These names are public in this tree. They are not the 0.1.0 contract.
 
 - **Assert phase.** [`run_scenario`](src/lifecycle/mod.rs) logs “Starting assert phase” and continues. It does not collect or run user assertions. Write assertions in the scenario body, and in helpers that body calls.
-- **`EnvironmentBackend`.** Engines plug in through [`Resource`](src/resources.rs) (`register_builtin` / `register_extension`, or `resources = [...]` on `#[shakedown::test]`). [`EnvironmentBackend::provision_resource`](src/lifecycle/mod.rs) is not called by the harness. The only implementation is [`NoopEnvironmentBackend`](src/lifecycle/mod.rs). Implementing `EnvironmentBackend` does not attach Docker, a local process, or a cloud backend.
-- **`register_resource` and `default_greeting`.** `shakedown` re-exports `test` and `faulty_test` only. On `shakedown-macros`, `#[shakedown::register_resource]` returns the annotated item unchanged, and `default_greeting!` expands to a demo string. Neither macro is part of the 0.1 contract.
+- **`EnvironmentBackend`.** Engines plug in through [`Resource`](src/resources/mod.rs) (`register_builtin` / `register_extension`, or `resources = [...]` on `#[shakedown::test]`). [`EnvironmentBackend::provision_resource`](src/lifecycle/mod.rs) is not called by the harness. The only implementation is [`NoopEnvironmentBackend`](src/lifecycle/mod.rs). Implementing `EnvironmentBackend` does not attach Docker, a local process, or a cloud backend.
 
 ## Milestone status
 
@@ -67,11 +66,11 @@ Internal sequencing for maintainers. Newcomers can skip this section.
 
 **Shipped and documented below:** outbox + publication verification (Kafka, RabbitMQ, NATS JetStream, Redis Streams; MongoDB and DuckDB storage), mock HTTP/gRPC services, service-under-test containers (`services`), fault injection via Toxiproxy, first-party relational engines (Postgres, MariaDB, MySQL, SQLite), and the cluster layouts in [Standalone default vs cluster topologies](#standalone-default-vs-cluster-topologies).
 
-Default `cargo test -p shakedown` does not require Docker.
+Default `cargo test -p shakedown-rs` does not require Docker.
 
 ## Extra infrastructure features (`extra-infra`)
 
-The following **Cargo features** add first-party [`Resource`](src/resources.rs) implementations, [`BuiltinResource`](src/resources.rs) variants, bindings on [`Context`](src/lifecycle/mod.rs), optional [`EnvMapping`](src/service/types.rs) / service injection, and typed helpers. Each feature is **independent** unless noted (for example OpenSearch reuses internal HTTP logic with Elasticsearch but has a separate feature and types).
+The following **Cargo features** add first-party [`Resource`](src/resources/mod.rs) implementations, [`BuiltinResource`](src/resources/mod.rs) variants, bindings on [`Context`](src/lifecycle/mod.rs), optional [`EnvMapping`](src/service/types.rs) / service injection, and typed helpers. Each feature is **independent** unless noted (for example OpenSearch reuses internal HTTP logic with Elasticsearch but has a separate feature and types).
 
 ### Cargo features (one line each)
 
@@ -81,14 +80,14 @@ The following **Cargo features** add first-party [`Resource`](src/resources.rs) 
 | `valkey` | Same public types as Redis against **Valkey** (`valkey/valkey:8`); still `ctx.redis()`. |
 | `mongodb` | **MongoDB** `mongod`, per-scenario database, [`MongoHelpers`](src/resources/mongo/helpers.rs). |
 | `nats` | **NATS** with **JetStream** enabled in the suite container, subject-prefix isolation, [`NatsHelpers`](src/resources/nats/helpers.rs); publication proof uses JetStream streams. |
-| `neo4j` | **Neo4j 5.x** Bolt (Enterprise image default for multi-database isolation), [`Neo4jHelpers`](src/resources/neo4j/helpers.rs). |
+| `neo4j` | **Neo4j 5.x** Bolt (Community image by default, one shared database; Enterprise per-scenario databases are opt-in), [`Neo4jHelpers`](src/resources/neo4j/helpers.rs). |
 | `duckdb` | **DuckDB** in-process (no Docker), named in-memory DB per scenario, [`DuckDbHelpers`](src/resources/duckdb/helpers.rs). |
 | `elasticsearch` | **Elasticsearch 8** single-node, index-prefix isolation, [`ElasticsearchHelpers`](src/resources/elasticsearch/helpers.rs); builds shared HTTP [`search_operations`](src/resources/search_operations.rs). |
 | `opensearch` | **OpenSearch 2** single-node, same helper shape as ES with separate types, [`OpenSearchHelpers`](src/resources/opensearch/helpers.rs). |
 | `qdrant` | **Qdrant** vector store, collection-prefix isolation, gRPC helpers [`QdrantHelpers`](src/resources/qdrant/helpers.rs). |
 | `weaviate` | **Weaviate** REST API, class-prefix isolation, [`WeaviateHelpers`](src/resources/weaviate/helpers.rs). |
 | `influxdb` | **InfluxDB 2.x** HTTP (line protocol + Flux), per-scenario bucket, [`InfluxDbHelpers`](src/resources/influxdb/helpers.rs). |
-| `timescaledb` | **TimescaleDB** on Postgres wire protocol, [`PostgresBindings`](src/resources.rs)-shaped URLs, [`TimescaledbHelpers`](src/resources/timescaledb/helpers.rs) (includes `assert_hypertable_exists`). |
+| `timescaledb` | **TimescaleDB** on Postgres wire protocol, [`PostgresBindings`](src/resources/mod.rs)-shaped URLs, [`TimescaledbHelpers`](src/resources/timescaledb/helpers.rs) (includes `assert_hypertable_exists`). |
 
 ### Docker vs in-process
 
@@ -108,7 +107,7 @@ Integration tests that start containers are usually `#[ignore]`; run them with `
 | Redis / Valkey | `REDIS_URL` | — | `SHAKEDOWN_REDIS_IMAGE_TAG` / `SHAKEDOWN_VALKEY_IMAGE_TAG` |
 | MongoDB | `MONGODB_URI` | — | `SHAKEDOWN_MONGO_IMAGE_TAG` |
 | NATS | `NATS_URL` | — | `SHAKEDOWN_NATS_IMAGE_TAG` |
-| Neo4j | `NEO4J_URI` (Bolt URL) | — | `SHAKEDOWN_NEO4J_IMAGE_TAG` |
+| Neo4j | `NEO4J_URI` (Bolt URL) | `SHAKEDOWN_NEO4J_ACCEPT_LICENSE_AGREEMENT=yes` (Enterprise opt-in) | `SHAKEDOWN_NEO4J_IMAGE_TAG` |
 | DuckDB | `DUCKDB_URL` | — | — (no image) |
 | Elasticsearch | `ELASTICSEARCH_URL` | — | `SHAKEDOWN_ELASTICSEARCH_IMAGE_TAG` |
 | OpenSearch | `OPENSEARCH_URL` | — | `SHAKEDOWN_OPENSEARCH_IMAGE_TAG` |
@@ -119,7 +118,7 @@ Integration tests that start containers are usually `#[ignore]`; run them with `
 
 ### Standalone default vs cluster topologies
 
-**Standalone builtins** are one node per engine (one container per engine per test process, suite-shared and refcounted) with **scenario-scoped logical isolation** (prefixes, databases, buckets, and so on).
+**Standalone builtins** are one node per engine (one container per engine per test process, suite-shared and refcounted) with **scenario-scoped logical isolation** (prefixes, databases, buckets, and so on). Default Neo4j Community scenarios share the `neo4j` database and isolate graph data with a harness-owned `shakedown_namespace`; per-scenario Neo4j databases exist only after Enterprise opt-in.
 
 **Cluster builtins** are separate opt-in features. Each one starts a multi-node topology on a shared Docker network and exposes node control through [`ClusterControl`](src/cluster/mod.rs). The `cluster` feature is that shared network and control plane (it pulls in bollard). It does not start a topology by itself; enable one of the engine features below.
 
@@ -131,7 +130,7 @@ Integration tests that start containers are usually `#[ignore]`; run them with `
 | `redis-sentinel` | Redis Sentinel group (implies `redis`) | `RedisSentinel` |
 | `mongodb-cluster` | MongoDB replica set (implies `mongodb`) | `MongoReplicaSet` |
 
-Vertical tests for those layouts are in [Resource smoke coverage](#resource-smoke-coverage). Layouts that are not in the table (for example OpenSearch multi-node) are still custom: implement [`Resource`](src/resources.rs), or point bindings at an external cluster.
+Vertical tests for those layouts are in [Resource smoke coverage](#resource-smoke-coverage). Layouts that are not in the table (for example OpenSearch multi-node) are still custom: implement [`Resource`](src/resources/mod.rs), or point bindings at an external cluster.
 
 ## Running tests
 
@@ -155,7 +154,7 @@ Align automation with the same commands as in this section:
 
 1. **Fast gate (no Docker):** `cargo test --workspace` (or `just test-workspace` / `just qa-full` for Cargo-only parity).
 2. **Optional compile-all:** `cargo test --workspace --all-features` — remember this enables `no-diagnostics`, so it does **not** compile bollard diagnostics tests.
-3. **Docker runner:** `just test-all-include-ignored` (or the equivalent `cargo test -p shakedown --features "kafka,postgres,mariadb,mysql,outbox,rabbitmq,sqlite" -- --include-ignored`) with a working Docker socket — covers ignored integration tests and diagnostics. Uses **nextest** when installed, same as `just test`.
+3. **Docker runner:** `just test-all-include-ignored` (or the equivalent `cargo test -p shakedown-rs --features "kafka,postgres,mariadb,mysql,outbox,rabbitmq,sqlite,fault-injection" -- --include-ignored`) with a working Docker socket — covers ignored integration tests and diagnostics. Uses **nextest** when installed, same as `just test`.
 4. **Per-engine vertical smoke (Docker, heavy):** `just test-shakedown-resources-smoke` — all `tests/*_vertical.rs` binaries with `--all-features` and ignored tests enabled; see [Resource smoke coverage](#resource-smoke-coverage).
 5. **Macros only:** `cargo test -p shakedown-macros` when you need trybuild without rebuilding the workspace.
 
@@ -165,8 +164,8 @@ Align automation with the same commands as in this section:
 
 | Runner | Run ignored tests (same feature set you compile) |
 |--------|--------------------------------------------------|
-| Cargo | `cargo test -p shakedown --features "kafka,postgres,…" -- --include-ignored` |
-| nextest | `cargo nextest run -p shakedown --features "kafka,postgres,…" --run-ignored all` |
+| Cargo | `cargo test -p shakedown-rs --features "kafka,postgres,…" -- --include-ignored` |
+| nextest | `cargo nextest run -p shakedown-rs --features "kafka,postgres,…" --run-ignored all` |
 
 Use **`--include-ignored`** when you want both normal and ignored tests in one invocation; use **`-- --ignored`** only when you intend to run **only** ignored tests.
 
@@ -186,7 +185,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Docker-backed integration tests
-        run: cargo test -p shakedown --features "kafka,postgres,mariadb,mysql,outbox,rabbitmq,sqlite" -- --include-ignored
+        run: cargo test -p shakedown-rs --features "kafka,postgres,mariadb,mysql,outbox,rabbitmq,sqlite,fault-injection" -- --include-ignored
 ```
 
 Swap `cargo test` for `cargo nextest run … --run-ignored all` when you use nextest in CI.
@@ -201,15 +200,15 @@ Swap `cargo test` for `cargo nextest run … --run-ignored all` when you use nex
 
 | Command | What it runs | Docker |
 |---------|----------------|--------|
-| `cargo test -p shakedown` | Unit + integration tests for default (minimal) features; includes **`mock_service_http`**, **`macro_integration`**, and **`macro_custom_resource`** when `mock-services` is in default features | Not required for the default set |
-| `cargo test -p shakedown --features outbox,sqlite --test outbox_sqlite` | SQLite outbox row assertions (no Docker) | Not required |
-| `cargo test -p shakedown --features mock-services --test mock_service_http` | HTTP [`HttpMockService`](src/mock_service/http/stub.rs) + coded [`HttpMockServiceTrait`](src/mock_service/http/mod.rs) integration tests only | No |
-| `cargo test -p shakedown --features grpc --test mock_service_grpc` | gRPC [`GrpcMockService`](src/mock_service/grpc/stub.rs) unary integration test | No |
-| `cargo test -p shakedown --features outbox,sqlite` | Outbox helpers + SQLite vertical tests | Not required |
-| `cargo test -p shakedown --features outbox,rabbitmq,sqlite` | Adds Rabbit publication helpers’ unit coverage | Not required for SQLite-only tests |
-| `cargo test -p shakedown --features services` | Service-under-test unit tests + integration **targets** (Docker cases still **`#[ignore]`** unless you pass `-- --ignored`) | Optional Docker for ignored targets |
-| `cargo test -p shakedown --features "kafka,postgres,mariadb,mysql,outbox,rabbitmq,sqlite" -- --include-ignored` | **All** tests: normal + **`#[ignore]`** + doc tests; compiles diagnostics (bollard) | **Required** for ignored integration tests |
-| `just test-lib` | `cargo test -p shakedown` | Same as column above |
+| `cargo test -p shakedown-rs` | Unit + integration tests for default (minimal) features; includes **`mock_service_http`**, **`macro_integration`**, and **`macro_custom_resource`** when `mock-services` is in default features | Not required for the default set |
+| `cargo test -p shakedown-rs --features outbox,sqlite --test outbox_sqlite` | SQLite outbox row assertions (no Docker) | Not required |
+| `cargo test -p shakedown-rs --features mock-services --test mock_service_http` | HTTP [`HttpMockService`](src/mock_service/http/service.rs) + coded [`HttpMockServiceTrait`](src/mock_service/http/mod.rs) integration tests only | No |
+| `cargo test -p shakedown-rs --features grpc --test mock_service_grpc` | gRPC [`GrpcMockService`](src/mock_service/grpc/service.rs) unary integration test | No |
+| `cargo test -p shakedown-rs --features outbox,sqlite` | Outbox helpers + SQLite vertical tests | Not required |
+| `cargo test -p shakedown-rs --features outbox,rabbitmq,sqlite` | Adds Rabbit publication helpers’ unit coverage | Not required for SQLite-only tests |
+| `cargo test -p shakedown-rs --features services` | Service-under-test unit tests + integration **targets** (Docker cases still **`#[ignore]`** unless you pass `-- --ignored`) | Optional Docker for ignored targets |
+| `cargo test -p shakedown-rs --features "kafka,postgres,mariadb,mysql,outbox,rabbitmq,sqlite,fault-injection" -- --include-ignored` | **All** tests: normal + **`#[ignore]`** + doc tests; compiles diagnostics (bollard) | **Required** for ignored integration tests |
+| `just test-lib` | `cargo test -p shakedown-rs` | Same as column above |
 | `just test-all-include-ignored` | Same as the long `--include-ignored` row; uses **nextest** when installed, else `cargo test` | **Required** for ignored tests |
 | `just test-shakedown-resources-smoke` | Runs **every** `tests/*_vertical.rs` integration binary with `--all-features` and `--run-ignored all` / `--include-ignored` (nextest when installed) | **Required** for Docker-backed verticals |
 
@@ -265,35 +264,35 @@ These need a running Docker engine. They are **skipped** in a normal `cargo test
 
 | Integration test | Cargo command | `just` recipe |
 |------------------|---------------|----------------|
-| Kafka macro provisioning | `cargo test -p shakedown --features kafka --test macro_kafka -- --ignored` | `just test-kafka-ignored` |
-| Postgres vertical | `cargo test -p shakedown --features postgres --test postgres_vertical -- --ignored` | `just test-postgres-ignored` |
-| MariaDB vertical | `cargo test -p shakedown --features mariadb --test mariadb_vertical -- --ignored` | `just test-mariadb-ignored` |
-| MySQL vertical | `cargo test -p shakedown --features mysql --test mysql_vertical -- --ignored` | `just test-mysql-ignored` |
-| Outbox + Postgres + Kafka | `cargo test -p shakedown --features outbox,postgres,kafka --test outbox_postgres -- --ignored` | `just test-outbox-postgres-ignored` |
-| Outbox + Postgres + RabbitMQ | `cargo test -p shakedown --features outbox,postgres,rabbitmq --test outbox_rabbit -- --ignored` | `just test-outbox-rabbit-ignored` |
-| Diagnostics (bollard: logs, events, stats) | `cargo test -p shakedown --features kafka --test diagnostics_integration -- --ignored` | `just test-diagnostics-integration-ignored` |
-| Toxiproxy vertical (control API) | `cargo test -p shakedown --features fault-injection --test toxiproxy_vertical -- --ignored` | `just test-toxiproxy-ignored` |
-| Kafka + Toxiproxy (Faulty bootstrap / proxy) | `cargo test -p shakedown --features kafka,fault-injection --test fault_injection_kafka -- --ignored` | `just test-fault-injection-kafka-ignored` |
-| Service lifecycle (`whoami`) | `cargo test -p shakedown --features services --test services_lifecycle -- --ignored` | — |
-| Service host.docker.internal | `cargo test -p shakedown --features services --test service_host_resolution -- --ignored` | — |
-| Multi-service `depends_on` | `cargo test -p shakedown --features services --test services_multi_dependency -- --ignored` | — |
-| Service diagnostics (labels + timeline) | `cargo test -p shakedown --features services --test services_diagnostics -- --ignored` | — |
-| Kafka + mock service + whoami | `cargo test -p shakedown --features kafka,services --test services_kafka_mock_service_whoami -- --ignored` | — |
-| Postgres + two whoami | `cargo test -p shakedown --features postgres,services --test services_multi_postgres_whoami -- --ignored` | — |
-| Redis vertical + helpers | `cargo test -p shakedown --features redis --test redis_vertical --test helpers_redis -- --ignored` | — |
-| Valkey vertical | `cargo test -p shakedown --features valkey --test valkey_vertical -- --ignored` | — |
-| MongoDB vertical + helpers | `cargo test -p shakedown --features mongodb --test mongo_vertical --test helpers_mongo -- --ignored` | — |
-| NATS vertical + helpers | `cargo test -p shakedown --features nats --test nats_vertical --test helpers_nats -- --ignored` | — |
-| Neo4j vertical + helpers | `cargo test -p shakedown --features neo4j --test neo4j_vertical --test helpers_neo4j -- --ignored` | — |
-| DuckDB vertical + helpers | `cargo test -p shakedown --features duckdb --test duckdb_vertical --test helpers_duckdb` | — (no Docker) |
-| Elasticsearch vertical + helpers | `cargo test -p shakedown --features elasticsearch --test elasticsearch_vertical --test helpers_elasticsearch -- --ignored` | — |
-| OpenSearch vertical + helpers | `cargo test -p shakedown --features opensearch --test opensearch_vertical --test helpers_opensearch -- --ignored` | — |
-| Qdrant vertical + helpers | `cargo test -p shakedown --features qdrant --test qdrant_vertical --test helpers_qdrant -- --ignored` | — |
-| Weaviate vertical + helpers | `cargo test -p shakedown --features weaviate --test weaviate_vertical --test helpers_weaviate -- --ignored` | — |
-| InfluxDB vertical + helpers | `cargo test -p shakedown --features influxdb --test influxdb_vertical --test helpers_influxdb -- --ignored` | — |
-| TimescaleDB vertical + helpers | `cargo test -p shakedown --features timescaledb --test timescaledb_vertical --test helpers_timescaledb -- --ignored` | — |
+| Kafka macro provisioning | `cargo test -p shakedown-rs --features kafka --test macro_kafka -- --ignored` | `just test-kafka-ignored` |
+| Postgres vertical | `cargo test -p shakedown-rs --features postgres --test postgres_vertical -- --ignored` | `just test-postgres-ignored` |
+| MariaDB vertical | `cargo test -p shakedown-rs --features mariadb --test mariadb_vertical -- --ignored` | `just test-mariadb-ignored` |
+| MySQL vertical | `cargo test -p shakedown-rs --features mysql --test mysql_vertical -- --ignored` | `just test-mysql-ignored` |
+| Outbox + Postgres + Kafka | `cargo test -p shakedown-rs --features outbox,postgres,kafka --test outbox_postgres -- --ignored` | `just test-outbox-postgres-ignored` |
+| Outbox + Postgres + RabbitMQ | `cargo test -p shakedown-rs --features outbox,postgres,rabbitmq --test outbox_rabbit -- --ignored` | `just test-outbox-rabbit-ignored` |
+| Diagnostics (bollard: logs, events, stats) | `cargo test -p shakedown-rs --features kafka --test diagnostics_integration -- --ignored` | `just test-diagnostics-integration-ignored` |
+| Toxiproxy vertical (control API) | `cargo test -p shakedown-rs --features fault-injection --test toxiproxy_vertical -- --ignored` | `just test-toxiproxy-ignored` |
+| Kafka + Toxiproxy (Faulty bootstrap / proxy) | `cargo test -p shakedown-rs --features kafka,fault-injection --test fault_injection_kafka -- --ignored` | `just test-fault-injection-kafka-ignored` |
+| Service lifecycle (`whoami`) | `cargo test -p shakedown-rs --features services --test services_lifecycle -- --ignored` | — |
+| Service host.docker.internal | `cargo test -p shakedown-rs --features services --test service_host_resolution -- --ignored` | — |
+| Multi-service `depends_on` | `cargo test -p shakedown-rs --features services --test services_multi_dependency -- --ignored` | — |
+| Service diagnostics (labels + timeline) | `cargo test -p shakedown-rs --features services --test services_diagnostics -- --ignored` | — |
+| Kafka + mock service + whoami | `cargo test -p shakedown-rs --features kafka,services --test services_kafka_mock_service_whoami -- --ignored` | — |
+| Postgres + two whoami | `cargo test -p shakedown-rs --features postgres,services --test services_multi_postgres_whoami -- --ignored` | — |
+| Redis vertical + helpers | `cargo test -p shakedown-rs --features redis --test redis_vertical --test helpers_redis -- --ignored` | — |
+| Valkey vertical | `cargo test -p shakedown-rs --features valkey --test valkey_vertical -- --ignored` | — |
+| MongoDB vertical + helpers | `cargo test -p shakedown-rs --features mongodb --test mongo_vertical --test helpers_mongo -- --ignored` | — |
+| NATS vertical + helpers | `cargo test -p shakedown-rs --features nats --test nats_vertical --test helpers_nats -- --ignored` | — |
+| Neo4j vertical + helpers | `cargo test -p shakedown-rs --features neo4j --test neo4j_vertical --test helpers_neo4j -- --ignored` | — |
+| DuckDB vertical + helpers | `cargo test -p shakedown-rs --features duckdb --test duckdb_vertical --test helpers_duckdb` | — (no Docker) |
+| Elasticsearch vertical + helpers | `cargo test -p shakedown-rs --features elasticsearch --test elasticsearch_vertical --test helpers_elasticsearch -- --ignored` | — |
+| OpenSearch vertical + helpers | `cargo test -p shakedown-rs --features opensearch --test opensearch_vertical --test helpers_opensearch -- --ignored` | — |
+| Qdrant vertical + helpers | `cargo test -p shakedown-rs --features qdrant --test qdrant_vertical --test helpers_qdrant -- --ignored` | — |
+| Weaviate vertical + helpers | `cargo test -p shakedown-rs --features weaviate --test weaviate_vertical --test helpers_weaviate -- --ignored` | — |
+| InfluxDB vertical + helpers | `cargo test -p shakedown-rs --features influxdb --test influxdb_vertical --test helpers_influxdb -- --ignored` | — |
+| TimescaleDB vertical + helpers | `cargo test -p shakedown-rs --features timescaledb --test timescaledb_vertical --test helpers_timescaledb -- --ignored` | — |
 
-**Note:** `tests/diagnostics_integration.rs` also has a **non-ignored** test (`try_connect_graceful_when_docker_unreachable`); it runs with `cargo test -p shakedown --features kafka` without `--ignored`.
+**Note:** `tests/diagnostics_integration.rs` also has a **non-ignored** test (`try_connect_graceful_when_docker_unreachable`); it runs with `cargo test -p shakedown-rs --features kafka` without `--ignored`.
 
 ### Quality / formatting (not tests, but common before merge)
 
@@ -328,13 +327,13 @@ Docker-backed tests are opt-in; see [Running tests](#running-tests) for the full
 
 **Kafka (KRaft, `testcontainers-modules::kafka::apache`):**
 
-- [`KafkaResource`](src/resources.rs) uses a **suite-level** broker: the first provision in a process starts one container; further `KafkaResource` instances share it until the last `Resource::teardown` removes the container.
-- **Image tag:** [`KafkaResource::with_image_tag`](src/resources.rs), or set `SHAKEDOWN_KAFKA_IMAGE_TAG` and use [`KafkaResource::with_image_tag_from_env`](src/resources.rs).
-- **JVM image:** [`KafkaResource::with_jvm_image`](src/resources.rs) (`apache/kafka` instead of `apache/kafka-native`).
+- [`KafkaResource`](src/resources/mod.rs) uses a **suite-level** broker: the first provision in a process starts one container; further `KafkaResource` instances share it until the last `Resource::teardown` removes the container.
+- **Image tag:** [`KafkaResource::with_image_tag`](src/resources/mod.rs), or set `SHAKEDOWN_KAFKA_IMAGE_TAG` and use [`KafkaResource::with_image_tag_from_env`](src/resources/mod.rs).
+- **JVM image:** [`KafkaResource::with_jvm_image`](src/resources/mod.rs) (`apache/kafka` instead of `apache/kafka-native`).
 
 ### KafkaBindings
 
-[`KafkaBindings`](src/resources.rs) exposes structured bindings on [`Context`]:
+[`KafkaBindings`](src/resources/mod.rs) exposes structured bindings on [`Context`]:
 
 ```rust
 #[cfg(feature = "kafka")]
@@ -357,7 +356,7 @@ Docker-backed tests are opt-in; see [Running tests](#running-tests) for the full
 ```
 
 Topics are created in `apply_default_seed` phase under the scenario's isolated namespace.
-Readiness only checks the broker; topic creation stays in seed so the split matches other resources (migrations and data writes after the service is reachable). See [`KafkaResource::apply_default_seed`](src/resources.rs) for the implementation.
+Readiness only checks the broker; topic creation stays in seed so the split matches other resources (migrations and data writes after the service is reachable). See [`KafkaResource::apply_default_seed`](src/resources/mod.rs) for the implementation.
 
 ### Fault injection (Toxiproxy) and the Kafka path
 
@@ -367,7 +366,7 @@ Shakedown injects **TCP-level** faults on traffic that flows through **[Toxiprox
 
 ```toml
 [dev-dependencies]
-shakedown = { path = "../..", features = ["kafka", "fault-injection"] }
+shakedown-rs = { path = "../..", features = ["kafka", "fault-injection"] }
 ```
 
 **Registration:** register both **Kafka** and **Toxiproxy** builtins (order: Kafka first, then Toxiproxy matches the harness proxy hook). From a test you can use the macro:
@@ -404,79 +403,80 @@ async fn kafka_fault_example(ctx: &mut Context) -> Result<(), shakedown::Shakedo
 }
 ```
 
-Use [`run_scenario`](src/lifecycle/mod.rs) with [`ScenarioKind::Faulty`](src/lifecycle/mod.rs) (via [`Context::set_scenario_kind`](src/lifecycle/mod.rs)) and register [`KafkaResource`](src/resources.rs) / [`ToxiproxyResource`](src/resources.rs) manually if you are not using the macro — see [`tests/fault_injection_kafka.rs`](tests/fault_injection_kafka.rs).
+Use [`run_scenario`](src/lifecycle/mod.rs) with [`ScenarioKind::Faulty`](src/lifecycle/mod.rs) (via [`Context::set_scenario_kind`](src/lifecycle/mod.rs)) and register [`KafkaResource`](src/resources/mod.rs) / [`ToxiproxyResource`](src/resources/mod.rs) manually if you are not using the macro — see [`tests/fault_injection_kafka.rs`](tests/fault_injection_kafka.rs).
 
-**`KafkaBindings` and host:port:** after provision, [`KafkaBindings::bootstrap_servers`](src/resources.rs) is the **single client-facing** address your code should use (`bootstrap.servers` for rdkafka, etc.). For **`ScenarioKind::Faulty`** with **`fault-injection`** enabled and **both** resources registered, the harness rewrites that field to the **Toxiproxy listen** address (pass-through proxy to the real broker) so toxics apply transparently. For **`ScenarioKind::Normal`**, or if Toxiproxy is not registered, **`bootstrap_servers` stays the direct broker** endpoint. Scenarios do not need separate “proxy vs direct” branches for binding selection — only for **when** you call [`FaultHandle`](src/fault_injection.rs) to add or remove toxics.
+**`KafkaBindings` and host:port:** after provision, [`KafkaBindings::bootstrap_servers`](src/resources/mod.rs) is the **single client-facing** address your code should use (`bootstrap.servers` for rdkafka, etc.). For **`ScenarioKind::Faulty`** with **`fault-injection`** enabled and **both** resources registered, the harness rewrites that field to the **Toxiproxy listen** address (pass-through proxy to the real broker) so toxics apply transparently. For **`ScenarioKind::Normal`**, or if Toxiproxy is not registered, **`bootstrap_servers` stays the direct broker** endpoint. Scenarios do not need separate “proxy vs direct” branches for binding selection — only for **when** you call [`FaultHandle`](src/fault_injection.rs) to add or remove toxics.
 
-**CI:** Docker-backed proof tests are `#[ignore]`; run them explicitly, e.g. `cargo test -p shakedown --features kafka,fault-injection --test fault_injection_kafka -- --ignored` or `just test-fault-injection-kafka-ignored`.
+**CI:** Docker-backed proof tests are `#[ignore]`; run them explicitly, e.g. `cargo test -p shakedown-rs --features kafka,fault-injection --test fault_injection_kafka -- --ignored` or `just test-fault-injection-kafka-ignored`.
 
 **Postgres (`testcontainers-modules::postgres`, `postgres:16` default tag):**
 
-- [`PostgresResource`](src/resources.rs) uses a **suite-level** server: the first provision in a process starts one container; further instances share it until the last `Resource::teardown` drops the refcounted container. Each scenario gets a dedicated database name derived from [`sanitize_sql_database_name`](src/resources.rs).
-- **Image tag:** [`PostgresResource::with_image_tag`](src/resources.rs), or set `SHAKEDOWN_POSTGRES_IMAGE_TAG` and use [`PostgresResource::with_image_tag_from_env`](src/resources.rs). Default image tag is **`16`** (Debian-based, non-alpine).
+- [`PostgresResource`](src/resources/mod.rs) uses a **suite-level** server: the first provision in a process starts one container; further instances share it until the last `Resource::teardown` drops the refcounted container. Each scenario gets a dedicated database name derived from [`sanitize_sql_database_name`](src/resources/mod.rs).
+- **Image tag:** [`PostgresResource::with_image_tag`](src/resources/mod.rs), or set `SHAKEDOWN_POSTGRES_IMAGE_TAG` and use [`PostgresResource::with_image_tag_from_env`](src/resources/mod.rs). Default image tag is **`16`** (Debian-based, non-alpine).
 
-[`PostgresBindings`](src/resources.rs) is applied to [`Context`] after provision (same pattern as `KafkaBindings`). Default seed for Postgres is empty; scenarios own schema and data.
+[`PostgresBindings`](src/resources/mod.rs) is applied to [`Context`] after provision (same pattern as `KafkaBindings`). Default seed for Postgres is empty; scenarios own schema and data.
 
 **MariaDB (`testcontainers-modules::mariadb`, `mariadb:11` default tag):**
 
-- [`MariaDBResource`](src/resources.rs) mirrors Postgres: suite-level container, per-scenario `CREATE DATABASE` / `DROP DATABASE`, `mysql_async` for admin and readiness (`SELECT 1` on the scenario database). Root user matches the official image (empty password in the testcontainers module).
-- **Image tag:** [`MariaDBResource::with_image_tag`](src/resources.rs), or `SHAKEDOWN_MARIADB_IMAGE_TAG` via [`MariaDBResource::with_image_tag_from_env`](src/resources.rs). Default tag is **`11`**.
-- [`MariaDBBindings`](src/resources.rs) is applied after provision (`engine: mariadb` in handle metadata).
+- [`MariaDBResource`](src/resources/mod.rs) mirrors Postgres: suite-level container, per-scenario `CREATE DATABASE` / `DROP DATABASE`, `mysql_async` for admin and readiness (`SELECT 1` on the scenario database). Root user matches the official image (empty password in the testcontainers module).
+- **Image tag:** [`MariaDBResource::with_image_tag`](src/resources/mod.rs), or `SHAKEDOWN_MARIADB_IMAGE_TAG` via [`MariaDBResource::with_image_tag_from_env`](src/resources/mod.rs). Default tag is **`11`**.
+- [`MariaDBBindings`](src/resources/mod.rs) is applied after provision (`engine: mariadb` in handle metadata).
 
 **Oracle MySQL (`testcontainers-modules::mysql`, `mysql:8.4` default tag):**
 
-- [`MysqlResource`](src/resources.rs) is a **separate** builtin from MariaDB (R-8): suite-level container, per-scenario database, `mysql_async` for admin and readiness. Uses the official **`mysql`** Docker image, not `mariadb`.
-- **Image tag:** [`MysqlResource::with_image_tag`](src/resources.rs), or `SHAKEDOWN_MYSQL_IMAGE_TAG` via [`MysqlResource::with_image_tag_from_env`](src/resources.rs). Default tag is **`8.4`**.
-- [`MysqlBindings`](src/resources.rs) is applied after provision (`engine: mysql` in handle metadata).
+- [`MysqlResource`](src/resources/mod.rs) is a **separate** builtin from MariaDB (R-8): suite-level container, per-scenario database, `mysql_async` for admin and readiness. Uses the official **`mysql`** Docker image, not `mariadb`.
+- **Image tag:** [`MysqlResource::with_image_tag`](src/resources/mod.rs), or `SHAKEDOWN_MYSQL_IMAGE_TAG` via [`MysqlResource::with_image_tag_from_env`](src/resources/mod.rs). Default tag is **`8.4`**.
+- [`MysqlBindings`](src/resources/mod.rs) is applied after provision (`engine: mysql` in handle metadata).
 
 **Redis (`redis` feature, `testcontainers-modules::redis`, default tag `7`):**
 
-- [`RedisResource`](src/resources.rs) uses a **suite-level** broker: first provision starts one container; refcounted teardown removes it when the last scenario ends. Each scenario gets a [`sanitize_redis_key_prefix`](src/resources.rs) (`shakedown:<scenario>:`) applied by [`RedisHelpers`](src/resources/redis/helpers.rs) and removed with **SCAN + DEL** on teardown.
-- **Image tag:** [`RedisResource::with_image_tag`](src/resources.rs), or `SHAKEDOWN_REDIS_IMAGE_TAG` via [`RedisResource::with_image_tag_from_env`](src/resources.rs). Default tag is **`7`** (`redis:7`).
-- [`RedisBindings`](src/resources.rs) on [`Context`](src/lifecycle/mod.rs) after provision (`engine: redis` in handle metadata). Use [`Context::redis()`](src/lifecycle/mod.rs) for helpers.
+- [`RedisResource`](src/resources/mod.rs) uses a **suite-level** broker: first provision starts one container; refcounted teardown removes it when the last scenario ends. Each scenario gets a [`sanitize_redis_key_prefix`](src/resources/mod.rs) (`shakedown:<scenario>:`) applied by [`RedisHelpers`](src/resources/redis/helpers.rs) and removed with **SCAN + DEL** on teardown.
+- **Image tag:** [`RedisResource::with_image_tag`](src/resources/mod.rs), or `SHAKEDOWN_REDIS_IMAGE_TAG` via [`RedisResource::with_image_tag_from_env`](src/resources/mod.rs). Default tag is **`7`** (`redis:7`).
+- [`RedisBindings`](src/resources/mod.rs) on [`Context`](src/lifecycle/mod.rs) after provision (`engine: redis` in handle metadata). Use [`Context::redis()`](src/lifecycle/mod.rs) for helpers.
 
 **Valkey (`valkey` feature, `testcontainers-modules::valkey`, default tag `8`):**
 
-- [`ValkeyResource`](src/resources.rs) mirrors Redis: same suite/refcount model, same [`RedisBindings`](src/resources.rs) and [`RedisHelpers`](src/resources/redis/helpers.rs) (`ctx.redis()`), handle metadata `engine: valkey`.
-- **Image tag:** [`ValkeyResource::with_image_tag`](src/resources.rs), or `SHAKEDOWN_VALKEY_IMAGE_TAG` via [`ValkeyResource::with_image_tag_from_env`](src/resources.rs). Default tag is **`8`** (`valkey/valkey:8`).
+- [`ValkeyResource`](src/resources/mod.rs) mirrors Redis: same suite/refcount model, same [`RedisBindings`](src/resources/mod.rs) and [`RedisHelpers`](src/resources/redis/helpers.rs) (`ctx.redis()`), handle metadata `engine: valkey`.
+- **Image tag:** [`ValkeyResource::with_image_tag`](src/resources/mod.rs), or `SHAKEDOWN_VALKEY_IMAGE_TAG` via [`ValkeyResource::with_image_tag_from_env`](src/resources/mod.rs). Default tag is **`8`** (`valkey/valkey:8`).
 
 **MongoDB (`mongodb` feature, `testcontainers-modules::mongo`, default tag `7`):**
 
-- [`MongoResource`](src/resources.rs) uses a **suite-level** `mongod`: first provision starts one container; refcounted teardown **drops** the scenario database and removes the container when the last scenario ends. Isolation is a **per-scenario database** name derived from the scenario id (`sanitize_sql_database_name` → `shakedown_*`). Provision materializes the database with a sentinel insert into `_shakedown_init`.
-- **Image tag:** [`MongoResource::with_image_tag`](src/resources.rs), or **`SHAKEDOWN_MONGO_IMAGE_TAG`** via [`MongoResource::with_image_tag_from_env`](src/resources.rs). Default tag is **`7`** (`mongo:7`). The suite container sets **`MONGO_INITDB_ROOT_USERNAME`/`PASSWORD`** to fixed test credentials (`root` / `root`); connection URIs include **`authSource=admin`**.
-- [`MongoBindings`](src/resources.rs) on [`Context`](src/lifecycle/mod.rs) after provision (`engine: mongodb` in handle metadata). Use [`Context::mongo()`](src/lifecycle/mod.rs) for [`MongoHelpers`](src/resources/mongo/helpers.rs) (`insert_document`, `find_documents`, assertions).
+- [`MongoResource`](src/resources/mod.rs) uses a **suite-level** `mongod`: first provision starts one container; refcounted teardown **drops** the scenario database and removes the container when the last scenario ends. Isolation is a **per-scenario database** name derived from the scenario id (`sanitize_sql_database_name` → `shakedown_*`). Provision materializes the database with a sentinel insert into `_shakedown_init`.
+- **Image tag:** [`MongoResource::with_image_tag`](src/resources/mod.rs), or **`SHAKEDOWN_MONGO_IMAGE_TAG`** via [`MongoResource::with_image_tag_from_env`](src/resources/mod.rs). Default tag is **`7`** (`mongo:7`). The suite container sets **`MONGO_INITDB_ROOT_USERNAME`/`PASSWORD`** to fixed test credentials (`root` / `root`); connection URIs include **`authSource=admin`**.
+- [`MongoBindings`](src/resources/mod.rs) on [`Context`](src/lifecycle/mod.rs) after provision (`engine: mongodb` in handle metadata). Use [`Context::mongo()`](src/lifecycle/mod.rs) for [`MongoHelpers`](src/resources/mongo/helpers.rs) (`insert_document`, `find_documents`, assertions).
 
-**Neo4j (`neo4j` feature, `testcontainers-modules::neo4j`, default tag `5-enterprise`):**
+**Neo4j (`neo4j` feature, `testcontainers-modules::neo4j`, default tag `5-community`):**
 
-- **Enterprise default:** Per-scenario isolation uses **`CREATE DATABASE`** against the system catalog (Neo4j 5 **Enterprise**). The container sets **`NEO4J_ACCEPT_LICENSE_AGREEMENT=yes`** and **`NEO4J_AUTH=neo4j/shakedown`** (fixed test credentials).
-- **Image tag:** [`Neo4jResource::with_image_tag`](src/resources.rs), or **`SHAKEDOWN_NEO4J_IMAGE_TAG`**. Community Edition does **not** support multiple databases — provisioning will fail unless you stay on Enterprise (or accept a non-isolated single-DB setup outside this resource’s contract).
-- [`Neo4jBindings`](src/resources.rs) (`bolt_url`, `http_url`, `database`, …) on [`Context`](src/lifecycle/mod.rs). Use [`Context::neo4j()`](src/lifecycle/mod.rs) for [`Neo4jHelpers`](src/resources/neo4j/helpers.rs): `execute_cypher`, `query_cypher`, `assert_node_exists`, `assert_relationship_exists`. Readiness runs **`RETURN 1`** on the **`system`** database over Bolt.
+- **Community default:** Neo4j 5 **Community** needs no license acceptance and has a single user database, so every scenario gets the shared **`neo4j`** database. The harness stamps a scenario namespace on [`Neo4jBindings::namespace`](src/resources/mod.rs) (`shakedown_namespace`); helpers inject `$shakedown_namespace`, and teardown deletes nodes and relationships that carry that namespace. Raw Cypher from your own driver must stamp the same property. The container sets **`NEO4J_AUTH=neo4j/shakedown`** (fixed test credentials).
+- **Enterprise (opt-in):** [`Neo4jResource::with_enterprise_license_accepted`](src/resources/neo4j/resource.rs), **`SHAKEDOWN_NEO4J_ACCEPT_LICENSE_AGREEMENT=yes`**, or `resources = [Neo4j(enterprise = true)]` switches to **`5-enterprise`** (unless you set another tag), sets **`NEO4J_ACCEPT_LICENSE_AGREEMENT=yes`** on the container, and isolates each scenario with **`CREATE DATABASE`** / **`DROP DATABASE`**. Those flags start the Enterprise container only after you already hold rights under the [Neo4j Software Agreement](https://neo4j.com/legal-terms/software-agreement/) or the [Neo4j Software Evaluation Agreement](https://neo4j.com/legal-terms/software-eval-agreement/). Shakedown never accepts those agreements for you. An Enterprise tag without the opt-in fails at provision with a hint. A Community image with the license flag set is refused.
+- **Image tag:** [`Neo4jResource::with_image_tag`](src/resources/mod.rs), or **`SHAKEDOWN_NEO4J_IMAGE_TAG`**. Use a Community tag unless you opted into Enterprise.
+- [`Neo4jBindings`](src/resources/mod.rs) (`bolt_url`, `http_url`, `database`, `namespace`, …) on [`Context`](src/lifecycle/mod.rs). Use [`Context::neo4j()`](src/lifecycle/mod.rs) for [`Neo4jHelpers`](src/resources/neo4j/helpers.rs): `execute_cypher`, `query_cypher`, `assert_node_exists`, `assert_relationship_exists`. Readiness runs **`RETURN 1`** on the default **`neo4j`** database over Bolt.
 
 **NATS (`nats` feature, `testcontainers-modules::nats`, default tag `2`):**
 
-- [`NatsResource`](src/resources.rs) uses a **suite-level** broker: first provision starts one container; refcounted teardown removes it when the last scenario ends. Each scenario gets a [`sanitize_nats_subject_prefix`](src/resources.rs) (`shakedown.<scenario>.`) applied by [`NatsHelpers`](src/resources/nats/helpers.rs) to logical subjects. The container starts with **JetStream** (`--jetstream`) so [`NatsPublicationVerifier`](src/publication/nats_verifier.rs) can assert persisted messages.
-- **Image tag:** [`NatsResource::with_image_tag`](src/resources.rs), or **`SHAKEDOWN_NATS_IMAGE_TAG`** via [`NatsResource::with_image_tag_from_env`](src/resources.rs). Default tag is **`2`** (`nats:2`).
-- [`NatsBindings`](src/resources.rs) on [`Context`](src/lifecycle/mod.rs) after provision (`engine: nats` in handle metadata). Use [`Context::nats()`](src/lifecycle/mod.rs) for [`NatsHelpers`](src/resources/nats/helpers.rs) (`publish`, `subscribe_until` → [`ConsumedMessage`](src/helper_prelude.rs) list). Readiness uses **`async_nats`** connect + **`flush`** (client handshake to the broker).
+- [`NatsResource`](src/resources/mod.rs) uses a **suite-level** broker: first provision starts one container; refcounted teardown removes it when the last scenario ends. Each scenario gets a [`sanitize_nats_subject_prefix`](src/resources/mod.rs) (`shakedown.<scenario>.`) applied by [`NatsHelpers`](src/resources/nats/helpers.rs) to logical subjects. The container starts with **JetStream** (`--jetstream`) so [`NatsPublicationVerifier`](src/publication/nats_verifier.rs) can assert persisted messages.
+- **Image tag:** [`NatsResource::with_image_tag`](src/resources/mod.rs), or **`SHAKEDOWN_NATS_IMAGE_TAG`** via [`NatsResource::with_image_tag_from_env`](src/resources/mod.rs). Default tag is **`2`** (`nats:2`).
+- [`NatsBindings`](src/resources/mod.rs) on [`Context`](src/lifecycle/mod.rs) after provision (`engine: nats` in handle metadata). Use [`Context::nats()`](src/lifecycle/mod.rs) for [`NatsHelpers`](src/resources/nats/helpers.rs) (`publish`, `subscribe_until` → [`ConsumedMessage`](src/helper_prelude.rs) list). Readiness uses **`async_nats`** connect + **`flush`** (client handshake to the broker).
 
 **Weaviate (`weaviate` feature, `semitechnologies/weaviate` via `GenericImage`, default tag `1.28.2` — aligned with `testcontainers-modules::weaviate`):**
 
-- [`WeaviateResource`](src/resources.rs) uses a **suite-level** node: first provision starts one container; refcounted teardown deletes schema classes matching the scenario class prefix, then may remove the container. A short container wait plus lifecycle **`GET /v1/.well-known/ready`** avoids flaky HTTP wait strategies on slow hosts. **`AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true`** is set for local tests.
-- **Image tag:** [`WeaviateResource::with_image_tag`](src/resources.rs), or **`SHAKEDOWN_WEAVIATE_IMAGE_TAG`** via [`WeaviateResource::with_image_tag_from_env`](src/resources.rs).
-- [`WeaviateBindings`](src/resources.rs) (`rest_url`, `class_prefix`, …) on [`Context`](src/lifecycle/mod.rs). Use [`Context::weaviate()`](src/lifecycle/mod.rs) for [`WeaviateHelpers`](src/resources/weaviate/helpers.rs) (`create_class`, `create_object`, `get_object`, assertions). Readiness uses **`GET /v1/.well-known/ready`**.
+- [`WeaviateResource`](src/resources/mod.rs) uses a **suite-level** node: first provision starts one container; refcounted teardown deletes schema classes matching the scenario class prefix, then may remove the container. A short container wait plus lifecycle **`GET /v1/.well-known/ready`** avoids flaky HTTP wait strategies on slow hosts. **`AUTHENTICATION_ANONYMOUS_ACCESS_ENABLED=true`** is set for local tests.
+- **Image tag:** [`WeaviateResource::with_image_tag`](src/resources/mod.rs), or **`SHAKEDOWN_WEAVIATE_IMAGE_TAG`** via [`WeaviateResource::with_image_tag_from_env`](src/resources/mod.rs).
+- [`WeaviateBindings`](src/resources/mod.rs) (`rest_url`, `class_prefix`, …) on [`Context`](src/lifecycle/mod.rs). Use [`Context::weaviate()`](src/lifecycle/mod.rs) for [`WeaviateHelpers`](src/resources/weaviate/helpers.rs) (`create_class`, `create_object`, `get_object`, assertions). Readiness uses **`GET /v1/.well-known/ready`**.
 
 **InfluxDB 2.x (`influxdb` feature, `influxdb:2` via `GenericImage`):**
 
-- [`InfluxDbResource`](src/resources.rs) uses a **suite-level** node: first provision starts one container with **`DOCKER_INFLUXDB_INIT_MODE=setup`**, fixed org **`shakedown`**, and admin token **`shakedown-admin-token`**; each scenario gets a **per-scenario bucket** via **`POST /api/v2/buckets`**; refcounted teardown **`DELETE`s** that bucket, then may remove the container. Helpers use **`reqwest`** only (no bundled Influx 2.x client crate).
-- **Image tag:** [`InfluxDbResource::with_image_tag`](src/resources.rs), or **`SHAKEDOWN_INFLUXDB_IMAGE_TAG`** via [`InfluxDbResource::with_image_tag_from_env`](src/resources.rs). Default tag is **`2`** (`influxdb:2`).
-- [`InfluxDbBindings`](src/resources.rs) (`url`, `token`, `organization`, `bucket`, …) on [`Context`](src/lifecycle/mod.rs). Use [`Context::influxdb()`](src/lifecycle/mod.rs) for [`InfluxDbHelpers`](src/resources/influxdb/helpers.rs) (`write_point`, `query`, `assert_point_exists`). Readiness uses **`GET /health`** with JSON **`status: pass`**.
+- [`InfluxDbResource`](src/resources/mod.rs) uses a **suite-level** node: first provision starts one container with **`DOCKER_INFLUXDB_INIT_MODE=setup`**, fixed org **`shakedown`**, and admin token **`shakedown-admin-token`**; each scenario gets a **per-scenario bucket** via **`POST /api/v2/buckets`**; refcounted teardown **`DELETE`s** that bucket, then may remove the container. Helpers use **`reqwest`** only (no bundled Influx 2.x client crate).
+- **Image tag:** [`InfluxDbResource::with_image_tag`](src/resources/mod.rs), or **`SHAKEDOWN_INFLUXDB_IMAGE_TAG`** via [`InfluxDbResource::with_image_tag_from_env`](src/resources/mod.rs). Default tag is **`2`** (`influxdb:2`).
+- [`InfluxDbBindings`](src/resources/mod.rs) (`url`, `token`, `organization`, `bucket`, …) on [`Context`](src/lifecycle/mod.rs). Use [`Context::influxdb()`](src/lifecycle/mod.rs) for [`InfluxDbHelpers`](src/resources/influxdb/helpers.rs) (`write_point`, `query`, `assert_point_exists`). Readiness uses **`GET /health`** with JSON **`status: pass`**.
 
 **TimescaleDB (`timescaledb` feature, `timescale/timescaledb:latest-pg16` via `GenericImage`):**
 
-- [`TimescaledbResource`](src/resources.rs) uses a **suite-level** Postgres-compatible server: first provision starts one container (`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` = **`postgres`**); each scenario gets **`CREATE DATABASE`** isolation like [`PostgresResource`](src/resources.rs); refcounted teardown drops the database and may remove the container. Bindings reuse **[`PostgresBindings`](src/resources.rs)** on [`Context::timescaledb_bindings`](src/lifecycle/mod.rs) (distinct from vanilla Postgres when both are registered).
-- **Image tag:** [`TimescaledbResource::with_image_tag`](src/resources.rs), or **`SHAKEDOWN_TIMESCALEDB_IMAGE_TAG`** via [`TimescaledbResource::with_image_tag_from_env`](src/resources.rs). Default tag is **`latest-pg16`** (`timescale/timescaledb:latest-pg16`).
+- [`TimescaledbResource`](src/resources/mod.rs) uses a **suite-level** Postgres-compatible server: first provision starts one container (`POSTGRES_USER` / `POSTGRES_PASSWORD` / `POSTGRES_DB` = **`postgres`**); each scenario gets **`CREATE DATABASE`** isolation like [`PostgresResource`](src/resources/mod.rs); refcounted teardown drops the database and may remove the container. Bindings reuse **[`PostgresBindings`](src/resources/mod.rs)** on [`Context::timescaledb_bindings`](src/lifecycle/mod.rs) (distinct from vanilla Postgres when both are registered).
+- **Image tag:** [`TimescaledbResource::with_image_tag`](src/resources/mod.rs), or **`SHAKEDOWN_TIMESCALEDB_IMAGE_TAG`** via [`TimescaledbResource::with_image_tag_from_env`](src/resources/mod.rs). Default tag is **`latest-pg16`** (`timescale/timescaledb:latest-pg16`).
 - Use [`Context::timescaledb()`](src/lifecycle/mod.rs) for [`TimescaledbHelpers`](src/resources/timescaledb/helpers.rs): delegates SQL helpers to the same path as [`PostgresHelpers`](src/resources/postgres/helpers.rs) and adds **`assert_hypertable_exists`**. Readiness uses **`SELECT 1`** via **`tokio-postgres`**.
 
-**Service injection:** with the **`services`** feature, [`EnvMapping::redis`](src/service/types.rs) and convention injection default to **`REDIS_URL`** for [`RedisBindings::connection_url`](src/resources.rs) (shared name for Redis and Valkey). [`EnvMapping::mongo`](src/service/types.rs) and convention injection default to **`MONGODB_URI`** for [`MongoBindings::connection_url`](src/resources.rs) (per-service URL partitioning matches relational DBs when multiple services are registered). [`EnvMapping::nats`](src/service/types.rs) and convention injection default to **`NATS_URL`** for [`NatsBindings::connection_url`](src/resources.rs). [`EnvMapping::neo4j`](src/service/types.rs) and convention injection default to **`NEO4J_URI`** for [`Neo4jBindings::bolt_url`](src/resources.rs). [`EnvMapping::weaviate`](src/service/types.rs) and convention injection default to **`WEAVIATE_URL`** for [`WeaviateBindings::rest_url`](src/resources.rs). [`EnvMapping::influxdb`](src/service/types.rs) and convention injection default to **`INFLUXDB_URL`** for [`InfluxDbBindings::url`](src/resources.rs); **`INFLUXDB_TOKEN`**, **`INFLUXDB_ORG`**, and **`INFLUXDB_BUCKET`** are also set for Influx 2.x clients. [`EnvMapping::timescaledb`](src/service/types.rs) and convention injection default to **`TIMESCALEDB_URL`** (distinct from Postgres **`DATABASE_URL`**).
+**Service injection:** with the **`services`** feature, [`EnvMapping::redis`](src/service/types.rs) and convention injection default to **`REDIS_URL`** for [`RedisBindings::connection_url`](src/resources/mod.rs) (shared name for Redis and Valkey). [`EnvMapping::mongo`](src/service/types.rs) and convention injection default to **`MONGODB_URI`** for [`MongoBindings::connection_url`](src/resources/mod.rs) (per-service URL partitioning matches relational DBs when multiple services are registered). [`EnvMapping::nats`](src/service/types.rs) and convention injection default to **`NATS_URL`** for [`NatsBindings::connection_url`](src/resources/mod.rs). [`EnvMapping::neo4j`](src/service/types.rs) and convention injection default to **`NEO4J_URI`** for [`Neo4jBindings::bolt_url`](src/resources/mod.rs). [`EnvMapping::weaviate`](src/service/types.rs) and convention injection default to **`WEAVIATE_URL`** for [`WeaviateBindings::rest_url`](src/resources/mod.rs). [`EnvMapping::influxdb`](src/service/types.rs) and convention injection default to **`INFLUXDB_URL`** for [`InfluxDbBindings::url`](src/resources/mod.rs); **`INFLUXDB_TOKEN`**, **`INFLUXDB_ORG`**, and **`INFLUXDB_BUCKET`** are also set for Influx 2.x clients. [`EnvMapping::timescaledb`](src/service/types.rs) and convention injection default to **`TIMESCALEDB_URL`** (distinct from Postgres **`DATABASE_URL`**).
 
 Integration tests that start containers (Kafka, Postgres, MariaDB, MySQL, Redis, Valkey, MongoDB, NATS, Neo4j, Weaviate, InfluxDB, TimescaleDB, outbox flows, bollard diagnostics) are usually `#[ignore]`; run them with Docker available. Commands and `just` recipes are listed in [Running tests](#running-tests) (Docker-backed `#[ignore]` tests).
 
@@ -486,7 +486,7 @@ When you enable any **Docker-backed** resource feature (`kafka`, `postgres`, `ma
 
 What it provides (read-only — never starts or stops containers; testcontainers owns lifecycle):
 
-- **Container log streaming** — stdout/stderr lines are recorded as [`InfraEvent::ContainerLog`](src/event.rs) entries in the same [`EventLog`](src/event.rs) used for failure timelines.
+- **Container log streaming** — stdout/stderr lines are recorded as [`InfraEvent::ContainerLog`](src/instrumentation/event.rs) entries in the same [`EventLog`](src/instrumentation/event.rs) used for failure timelines.
 - **Docker Engine events** — filtered to containers labeled `io.shakedown.framework=true` (applied by Shakedown resources), including `stop`, non-zero `die`, OOM, health transitions, and `restart`.
 - **Resource stats** — periodic CPU/memory/network samples in bounded per-container ring buffers, merged into the event log after the scenario; use [`Context::assert_resource`](src/lifecycle/mod.rs) for `peak_memory_under` / `avg_cpu_under` when diagnostics are active.
 
@@ -509,18 +509,18 @@ async fn scenario(ctx: &mut Context) -> Result<(), shakedown::ShakedownError> {
 }
 ```
 
-If the Docker socket is missing or unusable, [`try_connect`](src/diagnostics/connection.rs) returns `None`, diagnostics are skipped for that run, and scenarios **do not fail** because of observability alone.
+If the Docker socket is missing or unusable, [`try_connect`](src/instrumentation/diagnostics/connection.rs) returns `None`, diagnostics are skipped for that run, and scenarios **do not fail** because of observability alone.
 
 **Stats tuning** (optional): `SHAKEDOWN_STATS_INTERVAL_MS` (default `1000`) and `SHAKEDOWN_STATS_BUFFER_DEPTH` (default `60`, capped) control how often samples are taken and how many per container are retained for timelines and [`Context::assert_resource`](src/lifecycle/mod.rs).
 
-**Integration tests** (`cargo test -p shakedown --features kafka`; see [Running tests](#running-tests) for `just` recipes):
+**Integration tests** (`cargo test -p shakedown-rs --features kafka`; see [Running tests](#running-tests) for `just` recipes):
 
 - [`tests/diagnostics_graceful.rs`](tests/diagnostics_graceful.rs) — `FakeResource` only, invalid `DOCKER_HOST` pointing at a non-existent Unix socket; asserts the scenario succeeds and no infrastructure rows are recorded (no Docker daemon required).
 - [`tests/diagnostics_integration.rs`](tests/diagnostics_integration.rs) — log streaming, Docker `stop` events, and stats rings against a labeled Alpine container; Docker-backed cases use `just test-diagnostics-integration-ignored` or the matching `cargo` line in [Running tests](#running-tests).
 
 ## Typed helpers
 
-The harness always exposes **structured bindings** on [`Context`] after provisioning (for example [`KafkaBindings`](src/resources.rs), [`RabbitBindings`](src/resources.rs), [`PostgresBindings`](src/resources.rs), [`RedisBindings`](src/resources.rs) for Redis/Valkey, [`MongoBindings`](src/resources.rs) for MongoDB, [`NatsBindings`](src/resources.rs) for NATS, [`Neo4jBindings`](src/resources.rs) for Neo4j). On top of that, Shakedown offers **optional typed helpers** — thin facades that apply scenario isolation (topic prefixes, namespaced AMQP names, scoped database URLs, Redis key prefixes, MongoDB database names, NATS subject prefixes, Neo4j database names) so common steps stay short.
+The harness always exposes **structured bindings** on [`Context`] after provisioning (for example [`KafkaBindings`](src/resources/mod.rs), [`RabbitBindings`](src/resources/mod.rs), [`PostgresBindings`](src/resources/mod.rs), [`RedisBindings`](src/resources/mod.rs) for Redis/Valkey, [`MongoBindings`](src/resources/mod.rs) for MongoDB, [`NatsBindings`](src/resources/mod.rs) for NATS, [`Neo4jBindings`](src/resources/mod.rs) for Neo4j). On top of that, Shakedown offers **optional typed helpers** — thin facades that apply scenario isolation (topic prefixes, namespaced AMQP names, scoped database URLs, Redis key prefixes, MongoDB database names, NATS subject prefixes, Neo4j Community namespaces or Enterprise database names) so common steps stay short.
 
 There are **three patterns**; pick based on what you are proving:
 
@@ -536,7 +536,7 @@ Entry points: `ctx.kafka()` ([`KafkaHelpers`](src/resources/kafka/helpers.rs)), 
 
 ### Pattern 3: outbox rows + publication verifiers
 
-**When to use this:** You are testing the **transactional outbox** flow — rows in `outbox_event` **and** proof that a message appeared on a supported bus. [`Outbox`](src/outbox.rs) plus [`PublicationVerifier`](src/publication/verifier.rs) (`assert_kafka_published`, `assert_rabbit_published`, `assert_nats_published`, `assert_redis_streams_published`) is the contract for that. Helpers **do not** duplicate verifier semantics; use them for direct bus/DB steps, and verifiers when you need publication proof tied to outbox semantics.
+**When to use this:** You are testing the **transactional outbox** flow — rows in `outbox_event` **and** proof that a message appeared on a supported bus. [`Outbox`](src/outbox/mod.rs) plus [`PublicationVerifier`](src/publication/verifier.rs) (`assert_kafka_published`, `assert_rabbit_published`, `assert_nats_published`, `assert_redis_streams_published`) is the contract for that. Helpers **do not** duplicate verifier semantics; use them for direct bus/DB steps, and verifiers when you need publication proof tied to outbox semantics.
 
 ### Feature flags (helpers)
 
@@ -565,7 +565,7 @@ Helpers are gated behind the **same** resource features as the underlying provid
 
 ### Example: Kafka (produce → consume)
 
-Enable `kafka` in `Cargo.toml`. Logical topic names are prefixed automatically via [`KafkaBindings::topic_namespace`](src/resources.rs).
+Enable `kafka` in `Cargo.toml`. Logical topic names are prefixed automatically via [`KafkaBindings::topic_namespace`](src/resources/mod.rs).
 
 ```rust,ignore
 #[shakedown::test(resources = [Kafka])]
@@ -586,7 +586,7 @@ async fn kafka_helpers_example(ctx: &mut shakedown::Context) -> Result<(), shake
 }
 ```
 
-Runnable Docker-backed coverage: [`tests/helpers_kafka.rs`](tests/helpers_kafka.rs) (`cargo test -p shakedown --features kafka --test helpers_kafka -- --ignored`).
+Runnable Docker-backed coverage: [`tests/helpers_kafka.rs`](tests/helpers_kafka.rs) (`cargo test -p shakedown-rs --features kafka --test helpers_kafka -- --ignored`).
 
 ### Example: RabbitMQ (topology → publish → consume)
 
@@ -614,7 +614,7 @@ async fn rabbit_helpers_example(ctx: &mut shakedown::Context) -> Result<(), shak
 }
 ```
 
-Runnable Docker-backed coverage: [`tests/helpers_rabbit.rs`](tests/helpers_rabbit.rs) (`cargo test -p shakedown --features rabbitmq --test helpers_rabbit -- --ignored`).
+Runnable Docker-backed coverage: [`tests/helpers_rabbit.rs`](tests/helpers_rabbit.rs) (`cargo test -p shakedown-rs --features rabbitmq --test helpers_rabbit -- --ignored`).
 
 ### Example: Postgres (execute → assert)
 
@@ -641,25 +641,25 @@ async fn postgres_helpers_example(ctx: &mut shakedown::Context) -> Result<(), sh
 }
 ```
 
-Runnable Docker-backed coverage: [`tests/helpers_postgres.rs`](tests/helpers_postgres.rs). For **SQLite** without Docker, see [`tests/helpers_sqlite.rs`](tests/helpers_sqlite.rs) (`cargo test -p shakedown --features sqlite --test helpers_sqlite`).
+Runnable Docker-backed coverage: [`tests/helpers_postgres.rs`](tests/helpers_postgres.rs). For **SQLite** without Docker, see [`tests/helpers_sqlite.rs`](tests/helpers_sqlite.rs) (`cargo test -p shakedown-rs --features sqlite --test helpers_sqlite`).
 
 ## Outbox helpers
 
 The outbox API has **two layers**. You can use row assertions **without** any message bus; publication proof is **optional** and gated per transport (`kafka`, `rabbitmq`, `nats`, `redis` for Redis Streams, …).
 
 1. **Row assertions** — Canonical `outbox_event` shape: SQL engines use a table; MongoDB uses a collection; same assertion API (`assert_pending`, `assert_sent`, `assert_failed`, `assert_retry`, payload checks). Requires `outbox` plus **one storage feature**: **`postgres`**, **`mariadb`**, **`mysql`**, **`sqlite`**, **`mongodb`**, or **`duckdb`**. They do **not** require any message-bus feature.
-2. **Publication proof** — Observe a message for your aggregate on a bus via [`PublicationVerifier`](src/publication/verifier.rs). First-party implementations and [`Outbox`](src/outbox.rs) convenience methods:
+2. **Publication proof** — Observe a message for your aggregate on a bus via [`PublicationVerifier`](src/publication/verifier.rs). First-party implementations and [`Outbox`](src/outbox/mod.rs) convenience methods:
 
 | Publication verifier | Cargo feature | Types / convenience |
 |---------------------|---------------|---------------------|
-| **Kafka** | `kafka` | [`KafkaPublicationVerifier`](src/publication/kafka_verifier.rs), [`Outbox::assert_kafka_published`](src/outbox.rs) |
-| **RabbitMQ** | `rabbitmq` | [`RabbitMqPublicationVerifier`](src/publication/rabbit_verifier.rs), [`Outbox::assert_rabbit_published`](src/outbox.rs) |
-| **NATS** (JetStream) | `nats` | [`NatsPublicationVerifier`](src/publication/nats_verifier.rs), [`Outbox::assert_nats_published`](src/outbox.rs) |
-| **Redis Streams** | `redis` (or `valkey` with the same verifier) | [`RedisStreamsPublicationVerifier`](src/publication/redis_streams_verifier.rs), [`Outbox::assert_redis_streams_published`](src/outbox.rs) |
+| **Kafka** | `kafka` | [`KafkaPublicationVerifier`](src/publication/kafka_verifier.rs), [`Outbox::assert_kafka_published`](src/outbox/mod.rs) |
+| **RabbitMQ** | `rabbitmq` | [`RabbitMqPublicationVerifier`](src/publication/rabbit_verifier.rs), [`Outbox::assert_rabbit_published`](src/outbox/mod.rs) |
+| **NATS** (JetStream) | `nats` | [`NatsPublicationVerifier`](src/publication/nats_verifier.rs), [`Outbox::assert_nats_published`](src/outbox/mod.rs) |
+| **Redis Streams** | `redis` (or `valkey` with the same verifier) | [`RedisStreamsPublicationVerifier`](src/publication/redis_streams_verifier.rs), [`Outbox::assert_redis_streams_published`](src/outbox/mod.rs) |
 
 Enable the matching Cargo feature; `outbox` alone does **not** pull in transports.
 
-**Publication errors** are transport-neutral and distinct from row errors such as `OutboxRowNotFound`. First-party verifiers return [`OutboxPublicationNotFound`](crate::error::ShakedownError::OutboxPublicationNotFound) when the observation window expires without a matching message (`transport`: `"kafka"`, `"rabbitmq"`, `"nats"`, or `"redis_streams"`). [`OutboxPublicationTimeout`](crate::error::ShakedownError::OutboxPublicationTimeout) is available for **custom** [`PublicationVerifier`](#implementing-publicationverifier) implementations that need a separate “time-bounded infrastructure failure” classification (first-party code does not emit it today). Both variants carry `transport`, `channel`, and `aggregate_id`; prefer matching on these variants (or [`ShakedownError`](crate::error::ShakedownError) generally) for publication failures.
+**Publication errors** are transport-neutral and distinct from row errors such as `OutboxRowNotFound`. First-party verifiers return [`OutboxPublicationNotFound`](src/error/shakedown.rs) when the observation window expires without a matching message (`transport`: `"kafka"`, `"rabbitmq"`, `"nats"`, or `"redis_streams"`). [`OutboxPublicationTimeout`](src/error/shakedown.rs) is available for **custom** [`PublicationVerifier`](#implementing-publicationverifier) implementations that need a separate “time-bounded infrastructure failure” classification (first-party code does not emit it today). Both variants carry `transport`, `channel`, and `aggregate_id`; prefer matching on these variants (or [`ShakedownError`](src/error/shakedown.rs) generally) for publication failures.
 
 ### Outbox storage engines (first-party)
 
@@ -689,22 +689,22 @@ Any first-party **storage** row can pair with any first-party **publication** ve
 
 ### NATS JetStream (publish-then-verify)
 
-[`NatsPublicationVerifier`](src/publication/nats_verifier.rs) reads from a **JetStream** stream that captures the scenario-namespaced subject (ephemeral pull consumer, `DeliverPolicy::All`). Messages are persisted, so you can publish first — including from the service under test — and call [`Outbox::assert_nats_published`](src/outbox.rs) afterward. The suite [`NatsResource`](src/resources/nats/resource.rs) starts `nats-server` with `--jetstream`. Override the stream name with [`NatsPublicationVerifierOptions`](src/publication/nats_verifier.rs); when `stream_name` is empty, it defaults to `SD_` plus a sanitized form of the namespaced subject.
+[`NatsPublicationVerifier`](src/publication/nats_verifier.rs) reads from a **JetStream** stream that captures the scenario-namespaced subject (ephemeral pull consumer, `DeliverPolicy::All`). Messages are persisted, so you can publish first — including from the service under test — and call [`Outbox::assert_nats_published`](src/outbox/mod.rs) afterward. The suite [`NatsResource`](src/resources/nats/resource.rs) starts `nats-server` with `--jetstream`. Override the stream name with [`NatsPublicationVerifierOptions`](src/publication/nats_verifier.rs); when `stream_name` is empty, it defaults to `SD_` plus a sanitized form of the namespaced subject.
 
 ### Supported combinations (commands)
 
 | What you need | Cargo features | Typical CI / local command (Docker where marked) |
 |---------------|----------------|---------------------------------------------------|
-| Outbox **rows only** (fast, no Docker) | `outbox`, `sqlite` or `outbox`, `duckdb` | `cargo test -p shakedown --features outbox,sqlite` / `… duckdb,outbox --test outbox_duckdb` |
-| **MongoDB** outbox rows | `outbox`, `mongodb` | `cargo test -p shakedown --features outbox,mongodb --test outbox_mongo -- --ignored` |
-| Postgres + **Kafka** publication proof | `outbox`, `postgres`, `kafka` | `cargo test -p shakedown --features outbox,postgres,kafka --test outbox_postgres -- --ignored` |
-| Postgres + **RabbitMQ** publication proof | `outbox`, `postgres`, `rabbitmq` | `cargo test -p shakedown --features outbox,postgres,rabbitmq --test outbox_rabbit -- --ignored` |
-| SQLite + **NATS** publication proof | `outbox`, `sqlite`, `nats` | `cargo test -p shakedown --features outbox,sqlite,nats --test outbox_nats_publication -- --ignored` |
-| SQLite + **Redis Streams** publication proof | `outbox`, `sqlite`, `redis` | `cargo test -p shakedown --features outbox,sqlite,redis --test outbox_redis_streams_publication -- --ignored` |
-| Rabbit verifier **unit tests** without Docker DB | `outbox`, `sqlite`, `rabbitmq` | `cargo test -p shakedown --features outbox,rabbitmq,sqlite` |
+| Outbox **rows only** (fast, no Docker) | `outbox`, `sqlite` or `outbox`, `duckdb` | `cargo test -p shakedown-rs --features outbox,sqlite` / `… duckdb,outbox --test outbox_duckdb` |
+| **MongoDB** outbox rows | `outbox`, `mongodb` | `cargo test -p shakedown-rs --features outbox,mongodb --test outbox_mongo -- --ignored` |
+| Postgres + **Kafka** publication proof | `outbox`, `postgres`, `kafka` | `cargo test -p shakedown-rs --features outbox,postgres,kafka --test outbox_postgres -- --ignored` |
+| Postgres + **RabbitMQ** publication proof | `outbox`, `postgres`, `rabbitmq` | `cargo test -p shakedown-rs --features outbox,postgres,rabbitmq --test outbox_rabbit -- --ignored` |
+| SQLite + **NATS** publication proof | `outbox`, `sqlite`, `nats` | `cargo test -p shakedown-rs --features outbox,sqlite,nats --test outbox_nats_publication -- --ignored` |
+| SQLite + **Redis Streams** publication proof | `outbox`, `sqlite`, `redis` | `cargo test -p shakedown-rs --features outbox,sqlite,redis --test outbox_redis_streams_publication -- --ignored` |
+| Rabbit verifier **unit tests** without Docker DB | `outbox`, `sqlite`, `rabbitmq` | `cargo test -p shakedown-rs --features outbox,rabbitmq,sqlite` |
 | **Custom bus** (e.g. SQS) | `outbox` (+ your client crates) | Implement [`PublicationVerifier`](#implementing-publicationverifier) in your crate or test module |
 
-Full quality gates for this crate often include: `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `cargo test -p shakedown --features outbox,postgres,kafka`, and `cargo test -p shakedown --features outbox,postgres,rabbitmq -- --ignored`.
+Full quality gates for this crate often include: `cargo check --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all -- --check`, `cargo test -p shakedown-rs --features outbox,postgres,kafka`, and `cargo test -p shakedown-rs --features outbox,postgres,rabbitmq -- --ignored`.
 
 ### Feature flags (examples)
 
@@ -712,35 +712,35 @@ Full quality gates for this crate often include: `cargo check --workspace`, `car
 
 ```toml
 [dependencies]
-shakedown = { version = "...", features = ["outbox", "postgres", "kafka"] }
+shakedown-rs = { version = "...", features = ["outbox", "postgres", "kafka"] }
 ```
 
 **Postgres + RabbitMQ** — same row APIs; use `assert_rabbit_published` instead of Kafka. In seed, declare the exchange, queue, and binding (routing key) so the outbox relay and consumer topology match what the verifier expects.
 
 ```toml
 [dependencies]
-shakedown = { version = "...", features = ["outbox", "postgres", "rabbitmq"] }
+shakedown-rs = { version = "...", features = ["outbox", "postgres", "rabbitmq"] }
 ```
 
 **MongoDB + NATS** — document outbox rows + NATS publication proof:
 
 ```toml
 [dependencies]
-shakedown = { version = "...", features = ["outbox", "mongodb", "nats"] }
+shakedown-rs = { version = "...", features = ["outbox", "mongodb", "nats"] }
 ```
 
 **DuckDB + Redis Streams** — in-process rows + stream observation (Redis still needs Docker for integration tests that start the resource):
 
 ```toml
 [dependencies]
-shakedown = { version = "...", features = ["outbox", "duckdb", "redis"] }
+shakedown-rs = { version = "...", features = ["outbox", "duckdb", "redis"] }
 ```
 
 **SQLite** — row assertions only in-process (no Docker):
 
 ```toml
 [dependencies]
-shakedown = { version = "...", features = ["outbox", "sqlite"] }
+shakedown-rs = { version = "...", features = ["outbox", "sqlite"] }
 ```
 
 ### Example: Postgres + Kafka
@@ -788,8 +788,8 @@ Use this when your team’s bus is **not** covered by a first-party verifier (fi
 
 1. **Trait** — Implement [`PublicationVerifier`](src/publication/verifier.rs) for your type with an associated `Options` struct (exchange, queue URL, region, etc.).
 2. **`assert_observed`** — Take [`Context`](src/lifecycle/mod.rs), a [`PublicationObserveSpec`](src/publication/spec.rs) (`aggregate_id`, `logical_channel`, optional `timeout`), and `&Self::Options`. Poll or consume until [`message_matches_aggregate_id`](src/publication/matching.rs) succeeds or the resolved deadline is exceeded ([`DEFAULT_PUBLICATION_OBSERVE_TIMEOUT`](src/publication/spec.rs): 20s when `timeout` is `None`).
-3. **Bindings** — Read connection details from [`Context::kafka_bindings()`](src/resources.rs), [`Context::rabbit_bindings()`](src/resources.rs), [`Context::nats_bindings()`](src/resources.rs), [`Context::redis_bindings()`](src/resources.rs), or fields you attach via your own resources; keep scenario isolation consistent with how your publisher names topics, queues, subjects, or streams.
-4. **Errors** — When the resolved deadline passes without a matching message, return [`OutboxPublicationNotFound`](crate::error::ShakedownError::OutboxPublicationNotFound) with `transport` set to a stable label (e.g. `"sqs"`), matching first-party verifiers. Optionally return [`OutboxPublicationTimeout`](crate::error::ShakedownError::OutboxPublicationTimeout) if your verifier distinguishes an infrastructure/connectivity time limit from “no matching publication observed.”
+3. **Bindings** — Read connection details from [`Context::kafka_bindings()`](src/resources/mod.rs), [`Context::rabbit_bindings()`](src/resources/mod.rs), [`Context::nats_bindings()`](src/resources/mod.rs), [`Context::redis_bindings()`](src/resources/mod.rs), or fields you attach via your own resources; keep scenario isolation consistent with how your publisher names topics, queues, subjects, or streams.
+4. **Errors** — When the resolved deadline passes without a matching message, return [`OutboxPublicationNotFound`](src/error/shakedown.rs) with `transport` set to a stable label (e.g. `"sqs"`), matching first-party verifiers. Optionally return [`OutboxPublicationTimeout`](src/error/shakedown.rs) if your verifier distinguishes an infrastructure/connectivity time limit from “no matching publication observed.”
 
 To use your verifier from tests, call `PublicationVerifier::assert_observed(&your_verifier, &ctx, &spec, &options)` (or wrap it in a small helper on `Outbox` in your codebase).
 
@@ -799,7 +799,7 @@ To use your verifier from tests, call `PublicationVerifier::assert_observed(&you
 
 ## Mock services
 
-**What this is:** The harness starts **real HTTP/1.1 and (optionally) unary gRPC servers on `127.0.0.1`** and records every inbound request/response on a [`MockServiceHandle`](src/mock_service/handle.rs). Your service-under-test keeps its **real HTTP or gRPC client stack** — serialization, timeouts, and status handling match production. This is **network-level** substitution (stub upstreams at URLs you inject into config), not in-process trait mocking.
+**What this is:** The harness starts **real HTTP/1.1 and (optionally) unary gRPC servers on `127.0.0.1`** and records every inbound request/response on a [`MockServiceHandle`](src/mock_service/handle/mod.rs). Your service-under-test keeps its **real HTTP or gRPC client stack** — serialization, timeouts, and status handling match production. This is **network-level** substitution (stub upstreams at URLs you inject into config), not in-process trait mocking.
 
 **Lifecycle:** Register mock services on [`Context`](src/lifecycle/mod.rs) **before** [`run_scenario`](src/lifecycle/mod.rs). The harness starts servers after provisioning/readiness/seed and **before** your scenario body runs, so [`Context::mock_service_url`](src/lifecycle/mod.rs) and [`Context::mock_service`](src/lifecycle/mod.rs) return `Some(_)` inside the scenario closure for registered names. Events are logged with `source: "mock-service"` for failure timelines.
 
@@ -807,8 +807,8 @@ To use your verifier from tests, call `PublicationVerifier::assert_observed(&you
 
 | Feature | Default? | What it enables |
 |---------|----------|-----------------|
-| **`mock-services`** | Yes | HTTP mock services: [`HttpMockService`](src/mock_service/http/stub.rs) and [`HttpMockServiceTrait`](src/mock_service/http/mod.rs) served by hyper. |
-| **`grpc`** | No (opt-in) | Unary gRPC mock services ([`GrpcMockService`](src/mock_service/grpc/stub.rs)); [`HealthCheck::grpc`](src/service/health.rs) / [`HealthCheck::grpc_service`](src/service/health.rs) for [`ServiceUnderTest`](src/service/builder.rs) readiness (`grpc.health.v1` via tonic). |
+| **`mock-services`** | Yes | HTTP mock services: [`HttpMockService`](src/mock_service/http/service.rs) and [`HttpMockServiceTrait`](src/mock_service/http/mod.rs) served by hyper. |
+| **`grpc`** | No (opt-in) | Unary gRPC mock services ([`GrpcMockService`](src/mock_service/grpc/service.rs)); [`HealthCheck::grpc`](src/service/health.rs) / [`HealthCheck::grpc_service`](src/service/health.rs) for [`ServiceUnderTest`](src/service/builder.rs) readiness (`grpc.health.v1` via tonic). |
 
 ### Quick-start (HTTP)
 
@@ -855,7 +855,7 @@ handle
     .expect("path-specific count");
 ```
 
-For gRPC, pass the full HTTP/2 path (leading `/`) for **both** the `method` and `path` arguments to [`assert_path_called_times`](src/mock_service/handle.rs) — the recorded [`RecordedCall`](src/mock_service/handle.rs) stores that path in both fields.
+For gRPC, pass the full HTTP/2 path (leading `/`) for **both** the `method` and `path` arguments to [`assert_path_called_times`](src/mock_service/handle/mod.rs) — the recorded [`RecordedCall`](src/mock_service/handle/mod.rs) stores that path in both fields.
 
 When the mock service must stay idle:
 
@@ -875,7 +875,7 @@ Automated references: [`tests/mock_service_http.rs`](tests/mock_service_http.rs)
 
 ```toml
 [dev-dependencies]
-shakedown = { version = "0.1.0", default-features = false, features = ["services", "mock-services"] }
+shakedown-rs = { version = "0.1.0", default-features = false, features = ["services", "mock-services"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 reqwest = { version = "0.11", default-features = false, features = ["json", "rustls-tls"] }
 ```
@@ -1021,9 +1021,9 @@ Full Docker proof: [`tests/services_multi_postgres_whoami.rs`](tests/services_mu
 
 ### 4. Diagnostics and resource assertions on service containers
 
-Service containers are labeled like infrastructure: **`io.shakedown.framework=true`** plus **`io.shakedown.service={name}`** (see [`SHAKEDOWN_SERVICE_LABEL_KEY`](src/diagnostics/labels.rs) in [`docker_labels.rs`](src/docker_labels.rs)). Bollard **log streaming**, **Docker events**, and **resource stats** use the same filters as other Shakedown-managed containers when **`diagnostics`** is active (the `services` feature enables it unless you compile with **`no-diagnostics`**).
+Service containers are labeled like infrastructure: **`io.shakedown.framework=true`** plus **`io.shakedown.service={name}`** (see [`SHAKEDOWN_SERVICE_LABEL_KEY`](src/instrumentation/diagnostics/labels.rs) in [`docker_labels.rs`](src/docker_labels.rs)). Bollard **log streaming**, **Docker events**, and **resource stats** use the same filters as other Shakedown-managed containers when **`diagnostics`** is active (the `services` feature enables it unless you compile with **`no-diagnostics`**).
 
-Use the **logical service name** you passed to [`.name`](src/service/builder.rs) with [`Context::assert_resource`](src/lifecycle/mod.rs) for **`peak_memory_under`** / **`avg_cpu_under`** — correlation prefers the `io.shakedown.service` label ([`correlation_name_from_container_summary`](src/diagnostics/labels.rs)). Deeper background: [Infrastructure diagnostics (bollard)](#infrastructure-diagnostics-bollard).
+Use the **logical service name** you passed to [`.name`](src/service/builder.rs) with [`Context::assert_resource`](src/lifecycle/mod.rs) for **`peak_memory_under`** / **`avg_cpu_under`** — correlation prefers the `io.shakedown.service` label ([`correlation_name_from_container_summary`](src/instrumentation/diagnostics/labels.rs)). Deeper background: [Infrastructure diagnostics (bollard)](#infrastructure-diagnostics-bollard).
 
 **End-to-end** exercise (Kafka + mock service + whoami + diagnostics): [`tests/services_kafka_mock_service_whoami.rs`](tests/services_kafka_mock_service_whoami.rs) (`kafka`, `services`, Docker + `--ignored`).
 

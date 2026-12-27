@@ -4,7 +4,7 @@
 //! `resources` is non-empty). With Docker:
 //!
 //! ```text
-//! cargo test -p shakedown --all-features macro_named_mariadb_two_bindings -- --ignored
+//! cargo test -p shakedown-rs --all-features macro_named_mariadb_two_bindings -- --ignored
 //! ```
 
 #[cfg(feature = "mariadb")]

@@ -23,7 +23,7 @@ use super::metrics::LoadMetrics;
 use super::{ReportAssertion, ReportComparison};
 
 /// Schema version for [`LoadRunReport::schema_version`] (bump when fields are incompatible).
-pub(crate) const LOAD_RUN_REPORT_SCHEMA_VERSION: u32 = 1;
+pub(crate) const LOAD_RUN_REPORT_SCHEMA_VERSION: u32 = 2;
 
 /// Scalar metrics embedded in a [`LoadRunReport`] (nanoseconds for latency fields).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -40,6 +40,9 @@ pub struct ReportMetrics {
     pub error_rate: f64,
     /// Completed iterations per second (steady-state window when warmup is configured).
     pub throughput: f64,
+    /// Latency percentiles cover successful iterations only. Open-model latency is scheduled arrival to completion.
+    #[serde(default)]
+    pub latency_definition: String,
     /// 50th percentile latency in nanoseconds.
     pub p50_ns: u64,
     /// 90th percentile latency in nanoseconds.
@@ -48,10 +51,19 @@ pub struct ReportMetrics {
     pub p95_ns: u64,
     /// 99th percentile latency in nanoseconds.
     pub p99_ns: u64,
+    /// 99.9th percentile latency in nanoseconds (`0` when read from a report written before it existed).
+    #[serde(default)]
+    pub p999_ns: u64,
     /// Minimum recorded latency in nanoseconds.
     pub min_latency_ns: u64,
     /// Maximum recorded latency in nanoseconds.
     pub max_latency_ns: u64,
+    /// 99th percentile service time of successful iterations, same window as `p99_ns`.
+    #[serde(default)]
+    pub service_time_p99_ns: u64,
+    /// 99th percentile latency of failed iterations, same window as `p99_ns`.
+    #[serde(default)]
+    pub failure_latency_p99_ns: u64,
 }
 
 impl From<&LoadMetrics> for ReportMetrics {
@@ -63,10 +75,15 @@ impl From<&LoadMetrics> for ReportMetrics {
             dropped_iterations: metrics.dropped_iterations(),
             error_rate: metrics.error_rate(),
             throughput: metrics.throughput(),
+            latency_definition:
+                "successful iterations only; open-model latency from scheduled arrival".to_string(),
             p50_ns: metrics.p50().as_nanos() as u64,
+            service_time_p99_ns: metrics.service_time_quantile(0.99).as_nanos() as u64,
+            failure_latency_p99_ns: metrics.failure_latency_quantile(0.99).as_nanos() as u64,
             p90_ns: metrics.p90().as_nanos() as u64,
             p95_ns: metrics.p95().as_nanos() as u64,
             p99_ns: metrics.p99().as_nanos() as u64,
+            p999_ns: metrics.p999().as_nanos() as u64,
             min_latency_ns: metrics.min_latency().as_nanos() as u64,
             max_latency_ns: metrics.max_latency().as_nanos() as u64,
         }

@@ -3,7 +3,7 @@
 //! Built with `--features qdrant`. **`#[ignore]`** so default `cargo test` skips Docker.
 //!
 //! ```text
-//! cargo test -p shakedown --features qdrant --test qdrant_vertical -- --ignored
+//! cargo test -p shakedown-rs --features qdrant --test qdrant_vertical -- --ignored
 //! ```
 
 use qdrant_client::qdrant::Distance;
@@ -14,7 +14,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features qdrant --test qdrant_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features qdrant --test qdrant_vertical -- --ignored"]
 async fn qdrant_provisions_and_sets_bindings() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::Qdrant(

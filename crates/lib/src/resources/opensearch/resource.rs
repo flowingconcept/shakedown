@@ -129,7 +129,7 @@ impl OpenSearchResource {
         self
     }
 
-    /// Override the image tag (pin `2.11.0` or another tag). Repository stays [`DEFAULT_OPENSEARCH_IMAGE_REPOSITORY`].
+    /// Override the image tag (pin `2.11.0` or another tag). Repository stays `DEFAULT_OPENSEARCH_IMAGE_REPOSITORY`.
     pub fn with_image_tag(mut self, tag: impl Into<String>) -> Self {
         self.image_tag = Some(tag.into());
         self

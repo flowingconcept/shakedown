@@ -3,13 +3,13 @@
 //! Built with `--features influxdb`. **`#[ignore]`** unless `--ignored`.
 //!
 //! ```text
-//! cargo test -p shakedown --features influxdb --test helpers_influxdb -- --ignored
+//! cargo test -p shakedown-rs --features influxdb --test helpers_influxdb -- --ignored
 //! ```
 
 use shakedown::InfluxFieldValue;
 
 #[shakedown::test(resources = [InfluxDb])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features influxdb --test helpers_influxdb -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features influxdb --test helpers_influxdb -- --ignored"]
 async fn influxdb_helpers_write_query_assert(ctx: &mut shakedown::Context) {
     let bindings = ctx.influxdb_bindings().expect("bindings");
     ctx.influxdb()

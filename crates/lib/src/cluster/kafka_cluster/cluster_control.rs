@@ -348,8 +348,8 @@ impl ClusterControl for Arc<KafkaClusterClusterControl> {
         let snapshot = self.snapshot_or_err().await?;
         let mut count = 0usize;
         let docker = docker_connect()?;
-        for index in 0..snapshot.node_count {
-            let container_id = snapshot.container_ids[index].as_str();
+        for container_id in snapshot.container_ids.iter().take(snapshot.node_count) {
+            let container_id = container_id.as_str();
             let (running, paused) = inspect_running_paused(&docker, container_id).await?;
             if running && !paused {
                 count += 1;
@@ -361,8 +361,13 @@ impl ClusterControl for Arc<KafkaClusterClusterControl> {
     async fn reset_topology(&self) -> Result<(), ClusterError> {
         let snapshot = self.snapshot_or_err().await?;
         let docker = docker_connect()?;
-        for index in 0..snapshot.node_count {
-            let container_id = snapshot.container_ids[index].as_str();
+        for (index, container_id) in snapshot
+            .container_ids
+            .iter()
+            .take(snapshot.node_count)
+            .enumerate()
+        {
+            let container_id = container_id.as_str();
             let (running, paused) = inspect_running_paused(&docker, container_id).await?;
             if !running {
                 docker

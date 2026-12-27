@@ -327,8 +327,8 @@ impl ClusterControl for Arc<RabbitClusterClusterControl> {
     async fn healthy_node_count(&self) -> Result<usize, ClusterError> {
         let mut count = 0usize;
         let docker = docker_connect()?;
-        for index in 0..self.node_count {
-            let container_id = self.container_ids[index].as_str();
+        for container_id in self.container_ids.iter().take(self.node_count) {
+            let container_id = container_id.as_str();
             let (running, paused) = inspect_running_paused(&docker, container_id).await?;
             if running && !paused {
                 count += 1;
@@ -339,8 +339,8 @@ impl ClusterControl for Arc<RabbitClusterClusterControl> {
 
     async fn reset_topology(&self) -> Result<(), ClusterError> {
         let docker = docker_connect()?;
-        for index in 0..self.node_count {
-            let container_id = self.container_ids[index].as_str();
+        for (index, container_id) in self.container_ids.iter().take(self.node_count).enumerate() {
+            let container_id = container_id.as_str();
             let (running, paused) = inspect_running_paused(&docker, container_id).await?;
             if !running {
                 docker

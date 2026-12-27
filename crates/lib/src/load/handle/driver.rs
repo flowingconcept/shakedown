@@ -2,7 +2,7 @@
 
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant as StdInstant};
 
 use tokio::sync::{watch, Semaphore};
@@ -22,14 +22,51 @@ pub(super) struct DriverContext<F> {
     pub(super) shutdown_rx: watch::Receiver<bool>,
     pub(super) paused: Arc<AtomicBool>,
     pub(super) semaphore: Arc<Semaphore>,
+    pub(super) in_flight: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
 }
 
 /// Run every phase in order, stopping early on shutdown or the first scheduler error.
 ///
 /// `phase_watch_tx` announces each phase index as it starts. `recovery` is owned here so its
-/// episode clock spans phases.
+/// episode clock spans phases. However the phases end, the moment they do closes the window
+/// [`LoadMetrics::throughput`](crate::load::LoadMetrics::throughput) divides by.
 pub(super) async fn run_driver<E, F, Fut>(
     context: DriverContext<F>,
+    phase_watch_tx: watch::Sender<Option<usize>>,
+    recovery: RecoveryWatch,
+) -> Result<(), LoadError>
+where
+    F: Fn() -> Fut + Send + Sync + 'static,
+    Fut: Future<Output = Result<(), E>> + Send + 'static,
+    E: std::fmt::Display + Send + 'static,
+{
+    let outcome = run_phases(&context, phase_watch_tx, recovery).await;
+    let abort_in_flight = outcome.is_err() || *context.shutdown_rx.borrow();
+    drain_in_flight(&context, abort_in_flight).await;
+    context.recorder.metrics().set_run_end(StdInstant::now());
+    outcome
+}
+
+/// Wait for open-model iterations that were already dispatched.
+///
+/// A finished profile drains that work so throughput's window covers the same completions.
+/// Shutdown and driver errors abort remaining tasks so a hung worker cannot hold `stop`.
+async fn drain_in_flight<F>(context: &DriverContext<F>, abort: bool) {
+    let handles = {
+        let mut guard = context.in_flight.lock().expect("in-flight load tasks");
+        std::mem::take(&mut *guard)
+    };
+    for handle in handles {
+        if abort {
+            handle.abort();
+        }
+        let _ = handle.await;
+    }
+}
+
+/// Walk the profile's phases in order (see [`run_driver`]).
+async fn run_phases<E, F, Fut>(
+    context: &DriverContext<F>,
     phase_watch_tx: watch::Sender<Option<usize>>,
     mut recovery: RecoveryWatch,
 ) -> Result<(), LoadError>
@@ -54,7 +91,7 @@ where
             .map_err(|_| LoadError::DriverStopped)?;
 
         run_phase(
-            &context,
+            context,
             &mut recovery,
             &named.phase,
             phase_index,

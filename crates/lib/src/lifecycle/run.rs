@@ -608,6 +608,14 @@ fn apply_resource_handles_to_neo4j_bindings(ctx: &mut Context, handles: &[Resour
             .and_then(|value| value.as_u64())
             .map(|port| port as u16);
         let database = meta.get("database").and_then(|value| value.as_str());
+        let namespace = meta
+            .get("namespace")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        let enterprise_database = meta
+            .get("enterprise_database")
+            .and_then(|value| value.as_bool())
+            .unwrap_or(false);
         let username = meta.get("username").and_then(|value| value.as_str());
         let password = meta.get("password").and_then(|value| value.as_str());
         let bolt_url = meta.get("bolt_url").and_then(|value| value.as_str());
@@ -633,6 +641,8 @@ fn apply_resource_handles_to_neo4j_bindings(ctx: &mut Context, handles: &[Resour
                 username: username.to_string(),
                 password: password.to_string(),
                 database: database.to_string(),
+                namespace: namespace.to_string(),
+                enterprise_database,
             });
         }
     }

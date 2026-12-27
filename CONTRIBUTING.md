@@ -41,7 +41,7 @@ Bump `rust-version` in the workspace [`Cargo.toml`](Cargo.toml) only when a depe
 
 New engines or backends should follow the existing pattern:
 
-1. Opt-in Cargo feature on `shakedown` (and a matching feature on `shakedown-macros` when `resources = [...]` needs compile-time registration).
+1. Opt-in Cargo feature on `shakedown`. `shakedown-macros` has no features: resource names in `resources = [...]` are resolved by identifier, and feature enablement stays on `shakedown`.
 2. Implement the async `Resource` lifecycle and bindings/helpers as appropriate.
 3. Add a `tests/*_vertical.rs` (or focused integration) binary, usually `#[ignore]` when Docker is required.
 4. Register the `[[test]]` target in `crates/lib/Cargo.toml` and keep `scripts/check-vertical-tests-registered.sh` green.
@@ -57,7 +57,7 @@ Requires a working Docker socket. Prefer serial / low parallelism on small machi
 
 ## API stability (0.x)
 
-Until 1.0, breaking changes may ship in minor versions when necessary; document them in [CHANGELOG.md](CHANGELOG.md). Prefer additive, feature-gated APIs. Do not treat `#[shakedown::register_resource]` as part of the 0.1 contract (it is a reserved pass-through).
+Until 1.0, breaking changes may ship in minor versions when necessary; document them in [CHANGELOG.md](CHANGELOG.md). Prefer additive, feature-gated APIs.
 
 ## License
 

@@ -12,6 +12,8 @@ documentation = "https://docs.rs/shakedown-macros"
 license = "MIT"
 keywords = ["proc-macro", "testing", "integration-testing", "shakedown"]
 categories = ["development-tools::testing", "development-tools::procedural-macro-helpers"]
+# Dev-only scratch binaries (syn/quote experiments) stay in the repository but are not published.
+exclude = ["examples/test_*.rs"]
 
 [package.metadata.docs.rs]
 all-features = true
@@ -30,36 +32,4 @@ syn = { version = "2", features = ["full"] }
 [dev-dependencies]
 trybuild = "1"
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
-shakedown = { path = "../lib" }
-
-[features]
-# Kafka integration feature (propagates to generated code in macros)
-kafka = []
-# Toxiproxy / fault-injection (propagates to generated code in macros)
-fault-injection = []
-# Elasticsearch (propagates to `resources = [Elasticsearch]`)
-elasticsearch = []
-# OpenSearch (propagates to `resources = [OpenSearch]`)
-opensearch = []
-# Qdrant (propagates to `resources = [Qdrant]`)
-qdrant = []
-# Weaviate (propagates to `resources = [Weaviate]`)
-weaviate = []
-# InfluxDB (propagates to `resources = [InfluxDb]`)
-influxdb = []
-# TimescaleDB (propagates to `resources = [Timescaledb]`)
-timescaledb = []
-# RabbitMQ integration feature (propagates to generated code in macros)
-rabbitmq = []
-# SQLite in-memory resource (propagates to generated code in macros)
-sqlite = []
-# MongoDB replica set cluster (propagates to `resources = [MongoReplicaSet]`)
-mongodb-cluster = []
-# Kafka KRaft multi-broker cluster (propagates to `resources = [KafkaCluster]`)
-kafka-cluster = []
-# Redis + Sentinel suite (propagates to `resources = [RedisSentinel]`)
-redis-sentinel = []
-# Postgres primary + replica cluster (propagates to `resources = [PostgresReplicaSet]`)
-postgres-cluster = []
-# RabbitMQ Erlang cluster (propagates to `resources = [RabbitCluster]`)
-rabbitmq-cluster = []
+shakedown = { package = "shakedown-rs", path = "../lib" }

@@ -11,11 +11,11 @@ const RESOURCE_NAME: &str = "sqlite";
 
 /// In-memory SQLite for one scenario (no Docker).
 ///
-/// Opens a **named shared-cache in-memory** database (see [`super::sqlite_named_memory_uri`]) so
+/// Opens a **named shared-cache in-memory** database (see [`sqlite_named_memory_uri`](crate::sqlite_named_memory_uri)) so
 /// [`SqliteBindings::database_url`] can be used with `rusqlite` or other drivers to open further
 /// connections to the same logical database.
 ///
-/// `rusqlite::Connection` is not [`Sync`]; it is wrapped in [`Arc`] [`Mutex`] so [`BuiltinResource`]
+/// `rusqlite::Connection` is not [`Sync`]; it is wrapped in [`Arc`] [`Mutex`] so [`BuiltinResource`](crate::BuiltinResource)
 /// remains [`Sync`] and readiness can use [`tokio::task::spawn_blocking`] (works on the default
 /// single-threaded Tokio test executor used by `#[tokio::test]`).
 #[cfg_attr(docsrs, doc(cfg(feature = "sqlite")))]

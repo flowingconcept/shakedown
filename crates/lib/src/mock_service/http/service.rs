@@ -217,8 +217,8 @@ impl HttpMockServiceRoutePending {
     /// Registers the route with a fully built response (status, headers, body).
     ///
     /// Use [`HttpMockServiceResponse::builder`] to set custom headers, then call
-    /// [`HttpMockServiceResponseBuilder::body_empty`], [`HttpMockServiceResponseBuilder::body_bytes`],
-    /// or [`HttpMockServiceResponseBuilder::json`].
+    /// [`HttpMockServiceResponseBuilder::body_empty`](super::HttpMockServiceResponseBuilder::body_empty), [`HttpMockServiceResponseBuilder::body_bytes`](super::HttpMockServiceResponseBuilder::body_bytes),
+    /// or [`HttpMockServiceResponseBuilder::json`](super::HttpMockServiceResponseBuilder::json).
     pub fn respond_with(self, response: HttpMockServiceResponse) -> HttpMockService {
         let route_match = RouteMatch::for_path(self.path);
         let mut mock_service = self.mock_service;
@@ -231,7 +231,7 @@ impl HttpMockServiceRoutePending {
     /// Registers the route with a fixed status, headers, and raw body.
     ///
     /// Headers are `(name, value)` pairs; names are stored lowercased (see
-    /// [`HttpMockServiceResponseBuilder::header`]).
+    /// [`HttpMockServiceResponseBuilder::header`](super::HttpMockServiceResponseBuilder::header)).
     ///
     /// For complex responses, use [`Self::respond_with`] with
     /// [`HttpMockServiceResponse::builder`].

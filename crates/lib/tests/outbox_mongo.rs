@@ -3,7 +3,7 @@
 //! MongoDB outbox collection + row assertions (Docker).
 //!
 //! ```text
-//! cargo test -p shakedown --features outbox,mongodb --test outbox_mongo -- --ignored
+//! cargo test -p shakedown-rs --features outbox,mongodb --test outbox_mongo -- --ignored
 //! ```
 
 use serde::Deserialize;
@@ -18,7 +18,7 @@ struct OrderPlaced {
 }
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features outbox,mongodb --test outbox_mongo -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features outbox,mongodb --test outbox_mongo -- --ignored"]
 async fn mongo_outbox_setup_and_row_assertions() {
     let mut context = Context::new();
     context.register_builtin(BuiltinResource::Mongo(
