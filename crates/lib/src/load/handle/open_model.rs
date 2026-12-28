@@ -1,7 +1,6 @@
 //! Open-model scheduling: arrivals start on the wall clock whether or not earlier ones finished.
 
 use std::future::Future;
-use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant as StdInstant};
 
@@ -38,7 +37,7 @@ where
         if *context.shutdown_rx.borrow() {
             break;
         }
-        let pause_started = context.paused.load(Ordering::Acquire).then(Instant::now);
+        let pause_started = context.paused.is_paused().then(Instant::now);
         if wait_if_paused(&context.paused, &context.shutdown_rx).await {
             break;
         }
@@ -65,6 +64,16 @@ where
         }
 
         tokio::time::sleep_until(next_arrival).await;
+
+        let pause_started_after_sleep = context.paused.is_paused().then(Instant::now);
+        if wait_if_paused(&context.paused, &context.shutdown_rx).await {
+            break;
+        }
+        if let Some(started) = pause_started_after_sleep {
+            let paused_for = started.elapsed();
+            recovery.credit_paused(paused_for);
+            next_arrival += paused_for;
+        }
 
         dispatch_arrival(context, recovery, phase_label, next_arrival).await?;
         next_arrival += period;
@@ -175,23 +184,39 @@ where
     Fut: Future<Output = Result<(), E>> + Send + 'static,
     E: std::fmt::Display + Send + 'static,
 {
-    let mut acquire = std::pin::pin!(context.semaphore.clone().acquire_owned());
     loop {
-        tokio::select! {
-            permit = &mut acquire => {
-                return permit.map(Some).map_err(|_| LoadError::DriverFailed {
-                    source: Box::new(std::io::Error::other("semaphore closed")),
-                });
-            }
-            _ = tokio::time::sleep(recovery.poll_interval()) => {
-                if *context.shutdown_rx.borrow() {
-                    return Ok(None);
-                }
-                if recovery.status(context.recorder.metrics()) == RecoveryBudget::Exhausted {
-                    return Err(LoadError::RecoveryTimeout { timeout: recovery.timeout() });
-                }
-            }
+        if wait_if_paused(&context.paused, &context.shutdown_rx).await {
+            return Ok(None);
         }
+        let mut acquire = std::pin::pin!(context.semaphore.clone().acquire_owned());
+        let permit = loop {
+            tokio::select! {
+                permit = &mut acquire => {
+                    break Some(permit.map_err(|_| LoadError::DriverFailed {
+                        source: Box::new(std::io::Error::other("semaphore closed")),
+                    })?);
+                }
+                _ = tokio::time::sleep(recovery.poll_interval()) => {
+                    if *context.shutdown_rx.borrow() {
+                        return Ok(None);
+                    }
+                    if context.paused.is_paused() {
+                        break None;
+                    }
+                    if recovery.status(context.recorder.metrics()) == RecoveryBudget::Exhausted {
+                        return Err(LoadError::RecoveryTimeout { timeout: recovery.timeout() });
+                    }
+                }
+            }
+        };
+        let Some(permit) = permit else {
+            continue;
+        };
+        if context.paused.is_paused() {
+            drop(permit);
+            continue;
+        }
+        return Ok(Some(permit));
     }
 }
 

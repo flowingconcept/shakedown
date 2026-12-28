@@ -19,7 +19,7 @@ just qa
 
 That runs format check, `cargo check --workspace --all-features`, clippy with `-D warnings` (default features, all features, and live diagnostics), the docs.rs-surface rustdoc build, workspace tests, the load and Neo4j test suites, the MSRV check on Rust 1.88, and the crates.io packaging dry run. Workspace tests use nextest when installed.
 
-For Cargo-only parity with some CI setups:
+For Cargo-only parity (same gates as `just qa`, with plain `cargo test` instead of nextest):
 
 ```bash
 just qa-full
@@ -47,6 +47,7 @@ New engines or backends should follow the existing pattern:
 3. Add a `tests/*_vertical.rs` (or focused integration) binary, usually `#[ignore]` when Docker is required.
 4. Register the `[[test]]` target in `crates/lib/Cargo.toml` and keep `scripts/check-vertical-tests-registered.sh` green.
 5. Update operator docs in `crates/lib/README.md`.
+6. Add the new feature to the `docs` feature in `crates/lib/Cargo.toml` so docs.rs, CI, and `just doc` publish it.
 
 ## Docker smoke (maintainers)
 

@@ -24,7 +24,7 @@ Run from the repository root:
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
 cargo +1.88 check --locked --workspace --all-features
-RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc -p shakedown-rs --no-deps --features "grpc,tcp-mock-services,udp-mock-services,diagnostics,kafka,kafka-cluster,postgres,postgres-cluster,mariadb,mysql,sqlite,sqlx,duckdb,outbox,rabbitmq,rabbitmq-cluster,fault-injection,redis,valkey,redis-sentinel,mongodb,mongodb-cluster,nats,neo4j,elasticsearch,opensearch,qdrant,weaviate,influxdb,timescaledb,cluster,services,load"
+RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc -p shakedown-rs --no-deps --features docs
 RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc -p shakedown-macros --no-deps --all-features
 cargo test --locked --workspace
 cargo package --locked --workspace --exclude shakedown-examples

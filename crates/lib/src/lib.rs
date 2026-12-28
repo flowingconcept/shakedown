@@ -132,7 +132,7 @@
 //! alongside this repository.
 
 #![warn(missing_docs)]
-// docs.rs builds with the explicit feature list in `Cargo.toml` (`package.metadata.docs.rs`,
+// docs.rs builds with the `docs` feature in `Cargo.toml` (`package.metadata.docs.rs`,
 // which excludes `no-diagnostics`) and `--cfg docsrs`: show which feature
 // enables each gated item.
 #![cfg_attr(docsrs, feature(doc_cfg))]
@@ -497,7 +497,7 @@ pub use crate::resources::RedisSentinelBindings;
 pub use crate::resources::{MongoBindings, MongoResource};
 
 #[cfg(feature = "neo4j")]
-pub use crate::resources::{Neo4jBindings, Neo4jResource};
+pub use crate::resources::{Neo4jBindings, Neo4jIsolation, Neo4jResource};
 
 #[cfg(any(
     feature = "elasticsearch",

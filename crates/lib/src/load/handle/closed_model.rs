@@ -72,7 +72,7 @@ where
     let mut pause_started_at: Option<Instant> = None;
     loop {
         let now = Instant::now();
-        let paused = context.paused.load(Ordering::Acquire);
+        let paused = context.paused.is_paused();
         match (paused, pause_started_at) {
             (true, None) => pause_started_at = Some(now),
             (false, Some(started_at)) => {

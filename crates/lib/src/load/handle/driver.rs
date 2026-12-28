@@ -1,7 +1,6 @@
 //! The task that walks a profile's phases and hands each one to its scheduler.
 
 use std::future::Future;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use std::time::{Duration, Instant as StdInstant};
@@ -13,6 +12,7 @@ use crate::load::{LoadError, LoadProfile, NamedPhase, Phase};
 
 use super::events::try_emit_load_event;
 use super::iteration::IterationRecorder;
+use super::pause::PauseClock;
 use super::recovery::RecoveryWatch;
 use super::{closed_model, open_model};
 
@@ -22,7 +22,7 @@ pub(super) struct DriverContext<F> {
     pub(super) work: Arc<F>,
     pub(super) recorder: Arc<IterationRecorder>,
     pub(super) shutdown_rx: watch::Receiver<bool>,
-    pub(super) paused: Arc<AtomicBool>,
+    pub(super) paused: Arc<PauseClock>,
     pub(super) semaphore: Arc<Semaphore>,
     /// Open-model iteration tasks still running. Finished tasks are reaped as new ones are
     /// spawned, and dropping the set aborts whatever is left, so aborting the driver cannot
@@ -221,10 +221,10 @@ fn phase_label(named: &NamedPhase, phase_index: usize) -> String {
 /// Block while the run is paused. Returns `true` if shutdown arrived meanwhile and the caller
 /// should stop its phase.
 pub(super) async fn wait_if_paused(
-    paused: &AtomicBool,
+    paused: &PauseClock,
     shutdown_rx: &watch::Receiver<bool>,
 ) -> bool {
-    while paused.load(Ordering::Acquire) {
+    while paused.is_paused() {
         if *shutdown_rx.borrow() {
             return true;
         }

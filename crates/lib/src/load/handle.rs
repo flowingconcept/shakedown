@@ -10,12 +10,12 @@ mod driver;
 mod events;
 mod iteration;
 mod open_model;
+mod pause;
 mod recovery;
 mod virtual_user;
 
 use std::future::Future;
 use std::io::IsTerminal;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant as StdInstant};
 
@@ -27,12 +27,10 @@ use crate::lifecycle::Context;
 use super::metrics::{LoadMetrics, LoadMetricsAccumulator};
 use super::{LoadError, LoadProfile, LoadRuntime, NamedPhase, RecoveryConfig};
 
-/// How long a dropped [`LoadHandle`] lets its driver wind down before aborting it.
-const DRIVER_STOP_GRACE: Duration = Duration::from_secs(5);
-
 use driver::{run_driver, DriverContext};
 use events::try_emit_load_event;
 use iteration::IterationRecorder;
+use pause::PauseClock;
 use recovery::RecoveryWatch;
 
 /// Handle to a running load, open or closed model: pause/resume, phase await, graceful
@@ -44,7 +42,7 @@ pub struct LoadHandle {
     shutdown_rx: watch::Receiver<bool>,
     join_handle: Option<tokio::task::JoinHandle<Result<(), LoadError>>>,
     metrics: Arc<LoadMetricsAccumulator>,
-    paused: Arc<AtomicBool>,
+    paused: Arc<PauseClock>,
     phase_watch: watch::Receiver<Option<usize>>,
     /// Same channel as [`Context::start_load`] used for phase and recovery rows.
     event_sender: Option<std::sync::mpsc::Sender<Event>>,
@@ -54,12 +52,12 @@ impl LoadHandle {
     /// Pause scheduling new work: open-model arrivals and new virtual-user iterations (in-flight
     /// work continues). Time spent paused does not count toward a profile recovery budget.
     pub fn pause(&self) {
-        self.paused.store(true, Ordering::Release);
+        self.paused.pause();
     }
 
     /// Resume after [`LoadHandle::pause`].
     pub fn resume(&self) {
-        self.paused.store(false, Ordering::Release);
+        self.paused.resume();
     }
 
     /// Live metrics snapshot (same counters as after [`LoadHandle::stop`]).
@@ -206,8 +204,9 @@ impl LoadHandle {
 }
 
 impl Drop for LoadHandle {
-    /// Ask the driver to shut down, then abort it if it is still running after
-    /// `DRIVER_STOP_GRACE` (immediately when there is no Tokio runtime to wait on).
+    /// Ask the driver to shut down, then abort it if it is still running after the profile's
+    /// [`LoadProfile::virtual_user_stop_grace`](super::LoadProfile::virtual_user_stop_grace)
+    /// (immediately when there is no Tokio runtime to wait on).
     fn drop(&mut self) {
         let _ = self.shutdown_tx.send(true);
         let Some(mut driver) = self.join_handle.take() else {
@@ -217,8 +216,9 @@ impl Drop for LoadHandle {
             driver.abort();
             return;
         };
+        let stop_grace = self.profile.virtual_user_stop_grace();
         runtime.spawn(async move {
-            match tokio::time::timeout(DRIVER_STOP_GRACE, &mut driver).await {
+            match tokio::time::timeout(stop_grace, &mut driver).await {
                 Ok(Err(join_error)) if join_error.is_panic() => {
                     eprintln!("load driver task panicked during drop: {join_error}");
                 }
@@ -226,7 +226,7 @@ impl Drop for LoadHandle {
                 Err(_) => {
                     driver.abort();
                     eprintln!(
-                        "load driver did not stop within {DRIVER_STOP_GRACE:?} of its handle being \
+                        "load driver did not stop within {stop_grace:?} of its handle being \
                          dropped; aborted it"
                     );
                 }
@@ -269,7 +269,7 @@ where
     let profile = Arc::new(profile);
     let metrics = Arc::new(LoadMetricsAccumulator::default());
     metrics.set_load_profile_summary(super::summarize_load_profile(&profile));
-    let paused = Arc::new(AtomicBool::new(false));
+    let paused = Arc::new(PauseClock::new());
     let (shutdown_tx, shutdown_rx) = watch::channel(false);
     let (phase_watch_tx, phase_watch_rx) = watch::channel(None::<usize>);
 
@@ -280,6 +280,7 @@ where
         metrics.clone(),
         events.clone(),
         recovery.configuration().clone(),
+        paused.clone(),
     ));
 
     let join_handle = tokio::spawn(run_driver(

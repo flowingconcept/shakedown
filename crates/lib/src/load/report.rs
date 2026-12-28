@@ -23,9 +23,16 @@ use super::metrics::LoadMetrics;
 use super::{ReportAssertion, ReportComparison};
 
 /// Schema version for [`LoadRunReport::schema_version`] (bump when fields are incompatible).
+///
+/// Version 2 records the success-only latency percentiles and the run-window throughput
+/// definition. Reports written under version 1 used a different latency contract.
 pub(crate) const LOAD_RUN_REPORT_SCHEMA_VERSION: u32 = 2;
 
 /// Scalar metrics embedded in a [`LoadRunReport`] (nanoseconds for latency fields).
+///
+/// Schema version 2 identifies the latency and throughput definitions: percentiles cover
+/// successful iterations only, open-model latency is measured from scheduled arrival, and
+/// throughput divides by the run window.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReportMetrics {
     /// All arrivals: successes, failures, and scheduling drops.
@@ -40,9 +47,6 @@ pub struct ReportMetrics {
     pub error_rate: f64,
     /// Completed iterations per second (steady-state window when warmup is configured).
     pub throughput: f64,
-    /// Latency percentiles cover successful iterations only. Open-model latency is scheduled arrival to completion.
-    #[serde(default)]
-    pub latency_definition: String,
     /// 50th percentile latency in nanoseconds.
     pub p50_ns: u64,
     /// 90th percentile latency in nanoseconds.
@@ -75,8 +79,6 @@ impl From<&LoadMetrics> for ReportMetrics {
             dropped_iterations: metrics.dropped_iterations(),
             error_rate: metrics.error_rate(),
             throughput: metrics.throughput(),
-            latency_definition:
-                "successful iterations only; open-model latency from scheduled arrival".to_string(),
             p50_ns: metrics.p50().as_nanos() as u64,
             service_time_p99_ns: metrics.service_time_quantile(0.99).as_nanos() as u64,
             failure_latency_p99_ns: metrics.failure_latency_quantile(0.99).as_nanos() as u64,
@@ -93,7 +95,8 @@ impl From<&LoadMetrics> for ReportMetrics {
 /// Machine-readable record of a single load run.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoadRunReport {
-    /// Format version; bump when the JSON shape changes incompatibly.
+    /// Format version; bump when the JSON shape changes incompatibly. Schema version 2 is the
+    /// success-only latency and run-window throughput contract.
     pub schema_version: u32,
     /// Scenario identifier under which this load run executed.
     pub scenario_id: String,

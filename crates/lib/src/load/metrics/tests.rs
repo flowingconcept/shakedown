@@ -296,6 +296,8 @@ fn p999_and_quantile_read_the_success_histogram() {
 fn quantiles_are_zero_without_samples() {
     // Given a metrics snapshot with no recorded iterations
     let metrics = LoadMetrics::new(Arc::new(LoadMetricsAccumulator::new()));
+    // When we read every public latency quantile
+    // Then each quantile is zero because there is no sample
     assert_eq!(metrics.p999(), Duration::ZERO);
     assert_eq!(metrics.quantile(0.5), Duration::ZERO);
     assert_eq!(metrics.service_time_quantile(0.5), Duration::ZERO);
@@ -311,7 +313,9 @@ fn fast_failures_do_not_pull_success_latency_down() {
         accumulator.record_success(epoch, Duration::from_millis(10));
         accumulator.record_failure(epoch, Duration::from_micros(1));
     }
+    // When we snapshot the run
     let metrics = LoadMetrics::new(accumulator);
+    // Then success latency stays on the 10 ms samples
     assert_eq!(metrics.successful_operations(), 100);
     assert_eq!(metrics.failed_operations(), 100);
     assert!((metrics.error_rate() - 0.5).abs() < f64::EPSILON);
@@ -344,8 +348,10 @@ fn steady_state_percentiles_ignore_failures_too() {
         accumulator.record_success(steady, Duration::from_millis(20));
         accumulator.record_failure(steady, Duration::from_micros(5));
     }
+    // When we read the steady-state success percentiles
     let metrics = LoadMetrics::new(accumulator);
     let p50 = metrics.p50();
+    // Then the 5 µs failures do not pull the success window down
     assert!(
         p50 >= Duration::from_micros(19_980) && p50 <= Duration::from_micros(20_020),
         "steady-state p50 should be ~20 ms, got {p50:?}"
@@ -363,6 +369,7 @@ fn latency_includes_queueing_while_service_time_does_not() {
     let epoch = Instant::now();
     let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
     accumulator.record_success_timed(epoch, Duration::from_millis(50), Duration::from_millis(5));
+    // When we read latency and service-time p50
     let metrics = LoadMetrics::new(accumulator);
     let latency = metrics.p50();
     let service = metrics.service_time_quantile(0.5);
@@ -387,8 +394,10 @@ fn throughput_window_ends_when_the_run_ends() {
     accumulator.set_run_end(epoch + Duration::from_secs(1));
     // A later end does not move the window once the run has ended.
     accumulator.set_run_end(epoch + Duration::from_secs(2));
+    // When we read throughput three seconds after the run started
     let metrics = LoadMetrics::new(accumulator);
     let throughput = metrics.throughput();
+    // Then the window is the 1 s run, so 100 completions still read ~100/s
     assert!(
         (99.0..=101.0).contains(&throughput),
         "100 completions over a 1 s run should read ~100/s even 3 s later, got {throughput}"
@@ -410,6 +419,26 @@ fn queued_latency_above_sixty_seconds_stays_in_percentiles() {
         "p99 should keep a 90 s success, got {p99:?}"
     );
     assert!(metrics.max_latency() >= Duration::from_secs(89));
+}
+
+#[test]
+fn latency_above_one_hour_stays_in_percentiles() {
+    // Given a successful iteration whose latency is two hours
+    let epoch = Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    accumulator.record_success(epoch, Duration::from_secs(2 * 60 * 60));
+    let metrics = LoadMetrics::new(accumulator);
+    // When we read p99 and the report histogram
+    let p99 = metrics.p99();
+    let histogram = metrics.clone_latency_histogram_for_report();
+    // Then the two-hour sample is present instead of being dropped by a one-hour bound
+    assert!(
+        p99 >= Duration::from_secs(2 * 60 * 60 - 60)
+            && p99 <= Duration::from_secs(2 * 60 * 60 + 60),
+        "p99 should keep a 2 h success, got {p99:?}"
+    );
+    assert_eq!(histogram.len(), 1);
+    assert!(metrics.max_latency() >= Duration::from_secs(2 * 60 * 60 - 1));
 }
 
 #[test]
@@ -447,12 +476,15 @@ fn service_and_failure_quantiles_use_the_steady_state_window() {
 
 #[test]
 fn throughput_uses_now_while_the_run_is_active() {
+    // Given 100 completions in a run that started about 2 s ago and is still active
     let epoch = Instant::now() - Duration::from_secs(2);
     let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
     for _ in 0..100 {
         accumulator.record_success(epoch + Duration::from_millis(500), Duration::from_millis(1));
     }
+    // When we read throughput before the run ends
     let throughput = LoadMetrics::new(accumulator).throughput();
+    // Then the window is wall time until now, so the rate is about 50/s
     assert!(
         (40.0..=51.0).contains(&throughput),
         "100 completions over ~2 s of an active run, got {throughput}"

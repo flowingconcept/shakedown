@@ -8,9 +8,67 @@ env:
 jobs:
   rust:
     runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - name: Format
+        run: just fmt-check
+
+      - name: Clippy (default features)
+        run: just clippy
+
+      - name: Clippy (live diagnostics)
+        run: just clippy-diagnostics
+
+      - name: Check
+        run: just check-all-features
+
+      - name: Test macros (trybuild)
+        run: just test-macros
+
+      - name: Test (services feature, no Docker)
+        run: cargo test --features services -p shakedown-rs
+
+      - name: Test (load feature, no Docker)
+        run: cargo test --features load -p shakedown-rs --lib --test load_handle --test load_performance
+
+      - name: Test (neo4j unit tests, no Docker)
+        run: just test-neo4j-lib
+
+      - name: Kafka + mock service + whoami integration (Docker)
+        run: >-
+          cargo test -p shakedown-rs --features kafka,services
+          --test services_kafka_mock_service_whoami -- --ignored --test-threads=1
+
+      - name: Postgres + multi-service integration (Docker)
+        run: >-
+          cargo test -p shakedown-rs --features postgres,services
+          --test services_multi_postgres_whoami -- --ignored --test-threads=1
+
+      - name: Neo4j Community isolation (Docker)
+        run: >-
+          cargo test -p shakedown-rs --features neo4j
+          --test neo4j_vertical --test helpers_neo4j --test neo4j_community_isolation
+          -- --ignored --test-threads=1
+
+  clippy-all-features:
+    name: Clippy (all features)
+    runs-on: ubuntu-latest
     env:
       # `--all-features` links duckdb, rdkafka/openssl, aws-lc, etc. Parallel linking OOMs the
-      # 7GB ubuntu-latest runner; cap jobs and add swap below (same headroom as resource-smoke).
+      # 7GB ubuntu-latest runner; cap jobs and add swap below.
       CARGO_BUILD_JOBS: 2
     steps:
       - uses: actions/checkout@v4
@@ -29,51 +87,19 @@ jobs:
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
         with:
-          components: rustfmt, clippy
+          components: clippy
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          key: clippy-all-features
 
-      - name: Format
-        run: cargo fmt --all -- --check
-
-      - name: Clippy (default features)
-        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
 
       - name: Clippy (all features)
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-
-      - name: Clippy (live diagnostics)
-        run: cargo clippy -p shakedown-rs --all-targets --features kafka -- -D warnings
-
-      - name: Check
-        run: cargo check --workspace --all-features
-
-      - name: Test macros (trybuild)
-        run: cargo test -p shakedown-macros
-
-      - name: Test (services feature, no Docker)
-        run: cargo test --features services -p shakedown-rs
-
-      - name: Test (load feature, no Docker)
-        run: cargo test --features load -p shakedown-rs --lib --test load_handle --test load_performance
-
-      - name: Test (neo4j unit tests, no Docker)
-        run: cargo test -p shakedown-rs --features neo4j --lib
-
-      - name: Kafka + mock service + whoami integration (Docker)
-        run: >-
-          cargo test -p shakedown-rs --features kafka,services
-          --test services_kafka_mock_service_whoami -- --ignored --test-threads=1
-
-      - name: Postgres + multi-service integration (Docker)
-        run: >-
-          cargo test -p shakedown-rs --features postgres,services
-          --test services_multi_postgres_whoami -- --ignored --test-threads=1
-
-      - name: Neo4j Community isolation (Docker)
-        run: >-
-          cargo test -p shakedown-rs --features neo4j
-          --test neo4j_vertical --test helpers_neo4j -- --ignored --test-threads=1
+        run: just clippy-all-features
 
   docs:
     name: Doc (docs.rs surface, warnings are errors)
@@ -88,14 +114,14 @@ jobs:
         with:
           key: docs
 
-      # rust-toolchain.toml pins "stable"; the +nightly override makes Cargo use nightly for --cfg docsrs.
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      # rust-toolchain.toml pins "stable"; `just doc` passes +nightly for --cfg docsrs.
       - name: Doc (docs.rs surface, warnings are errors)
-        env:
-          RUSTDOCFLAGS: "-D warnings --cfg docsrs"
-        run: >-
-          cargo +nightly doc -p shakedown-rs --no-deps --features
-          "grpc,tcp-mock-services,udp-mock-services,diagnostics,kafka,kafka-cluster,postgres,postgres-cluster,mariadb,mysql,sqlite,sqlx,duckdb,outbox,rabbitmq,rabbitmq-cluster,fault-injection,redis,valkey,redis-sentinel,mongodb,mongodb-cluster,nats,neo4j,elasticsearch,opensearch,qdrant,weaviate,influxdb,timescaledb,cluster,services,load"
-          && cargo +nightly doc -p shakedown-macros --no-deps --all-features
+        run: just doc
 
   msrv:
     name: MSRV (Rust 1.88)
@@ -110,9 +136,14 @@ jobs:
         with:
           key: msrv
 
-      # rust-toolchain.toml pins "stable"; the +1.88 override makes Cargo use the MSRV toolchain.
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      # rust-toolchain.toml pins "stable"; `just msrv` passes +1.88.
       - name: Check (all features) on the MSRV toolchain
-        run: cargo +1.88 check --workspace --all-features
+        run: just msrv
 
   package:
     name: Package (crates.io dry run)
@@ -127,15 +158,10 @@ jobs:
         with:
           key: package
 
-      - name: List packaged files
-        run: |
-          cargo package --list -p shakedown-macros | tee macros-package-list.txt
-          cargo package --list -p shakedown-rs | tee lib-package-list.txt
-          grep -qx LICENSE macros-package-list.txt
-          grep -qx LICENSE lib-package-list.txt
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
 
-      # Packages both publishable crates in dependency order (shakedown-macros, then shakedown-rs),
-      # resolving the unpublished shakedown-macros from the local package instead of crates.io,
-      # and builds each .crate the way crates.io would receive it.
       - name: Package and verify
-        run: cargo package --workspace --exclude shakedown-examples
+        run: just package

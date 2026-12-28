@@ -25,12 +25,17 @@ use super::metrics::LoadMetrics;
 use super::{ReportComparison, ReportComparisonMetric, ReportMetrics};
 
 /// Schema version for [`LoadBaseline::schema_version`] (bump when fields are incompatible).
+///
+/// Version 2 records the success-only latency percentiles and the run-window throughput
+/// definition. A baseline saved under version 1 must be recaptured with
+/// [`LoadMetrics::save_baseline`].
 pub(crate) const LOAD_BASELINE_SCHEMA_VERSION: u32 = 2;
 
 /// Serializable performance snapshot for regression comparison.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoadBaseline {
-    /// Format version; bump when the JSON shape changes incompatibly.
+    /// Format version; bump when the JSON shape changes incompatibly. Schema version 2 is the
+    /// success-only latency and run-window throughput contract.
     pub schema_version: u32,
     /// Scenario identifier this baseline was captured under.
     pub scenario_id: String,
@@ -211,7 +216,7 @@ pub fn compare_load_metrics_to_baseline(
                 threshold_pct: tolerance.percent,
                 passed: false,
                 limit_description:
-                    "baseline schema must match the current latency and throughput definition"
+                    "schema version 2 records the success-only latency and run-window throughput definitions; save a new baseline with LoadMetrics::save_baseline"
                         .to_string(),
             }],
             passed: false,

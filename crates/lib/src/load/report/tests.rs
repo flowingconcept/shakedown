@@ -22,6 +22,14 @@ fn load_run_report_round_trip_file_and_histogram() {
         let completion = epoch + Duration::from_millis(index * 3);
         accumulator.record_success(completion, Duration::from_micros(400 + index * 20));
     }
+    accumulator.record_failure(
+        epoch + Duration::from_millis(100),
+        Duration::from_millis(12),
+    );
+    accumulator.record_failure(
+        epoch + Duration::from_millis(110),
+        Duration::from_millis(18),
+    );
     let metrics = LoadMetrics::new(accumulator);
     metrics.set_report_assertions(vec![ReportAssertion {
         metric: "p99".to_string(),
@@ -59,13 +67,15 @@ fn load_run_report_round_trip_file_and_histogram() {
     assert_eq!(loaded.load_name, "checkout");
     assert_eq!(loaded.load_profile_summary, "Constant(1s, 10 it/s)");
     assert_eq!(loaded.metrics.successful_operations, 30);
-    assert_eq!(loaded.metrics.total_iterations, 30);
+    assert_eq!(loaded.metrics.failed_operations, 2);
+    assert_eq!(loaded.metrics.total_iterations, 32);
+    assert_eq!(
+        loaded.metrics.failure_latency_p99_ns,
+        metrics.failure_latency_quantile(0.99).as_nanos() as u64
+    );
+    assert!(loaded.metrics.failure_latency_p99_ns > 0);
     assert_eq!(loaded.metrics.p999_ns, metrics.p999().as_nanos() as u64);
     assert!(loaded.metrics.p999_ns > 0);
-    assert!(loaded
-        .metrics
-        .latency_definition
-        .contains("successful iterations only"));
     assert_eq!(
         loaded.metrics.service_time_p99_ns,
         metrics.service_time_quantile(0.99).as_nanos() as u64

@@ -958,7 +958,60 @@ async fn open_model_pause_is_excluded_from_latency() {
     .expect("run_scenario");
 }
 
-#[tokio::test(start_paused = true)]
+#[tokio::test]
+async fn queued_open_model_pause_is_excluded_from_latency() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-queued-pause-latency",
+        |scenario_context| {
+            Box::pin(async move {
+                // Given one slow worker, so the second arrival waits behind the first
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant(
+                        Duration::from_millis(150),
+                        Rate::per_second(10.0),
+                    ))
+                    .workers(1)
+                    .max_workers(1)
+                    .on_saturation(SaturationPolicy::Queue)
+                    .build()
+                    .expect("profile");
+                let handle = scenario_context
+                    .start_load("queued-pause", profile, || async {
+                        tokio::time::sleep(Duration::from_millis(600)).await;
+                        Ok::<(), &str>(())
+                    })
+                    .await
+                    .expect("start_load");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                // When the run pauses for 400 ms while the second arrival is queued
+                handle.pause();
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                handle.resume();
+                let metrics = handle.stop().await.expect("stop");
+                // Then the queued wait excludes the pause: ~100 ms queue + 600 ms work
+                assert!(
+                    metrics.successful_operations() >= 2,
+                    "queued run should complete both arrivals, got {}",
+                    metrics.successful_operations()
+                );
+                assert!(
+                    metrics.p99() < Duration::from_millis(900),
+                    "queued pause must not be charged as latency, p99 {:?}",
+                    metrics.p99()
+                );
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
+}
+
+#[tokio::test]
 async fn open_model_slow_iteration_finishes_within_the_drain_grace() {
     let mut context = Context::new();
 
@@ -972,7 +1025,8 @@ async fn open_model_slow_iteration_finishes_within_the_drain_grace() {
         .max_workers(1)
         .build()
         .expect("profile");
-    let started = tokio::time::Instant::now();
+    // Wall clock, because throughput's run window uses `std::time::Instant`.
+    let started = std::time::Instant::now();
     let handle = context
         .start_load("slow-drain", profile, || async {
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -992,6 +1046,12 @@ async fn open_model_slow_iteration_finishes_within_the_drain_grace() {
     );
     assert_eq!(metrics.successful_operations(), 1);
     assert_eq!(metrics.failed_operations(), 0);
+    // And throughput uses the window that includes the drain, so one completion over ~1 s
+    assert!(
+        metrics.throughput() < 2.0,
+        "throughput should include the 1 s drain, got {}",
+        metrics.throughput()
+    );
 }
 
 #[tokio::test(start_paused = true)]

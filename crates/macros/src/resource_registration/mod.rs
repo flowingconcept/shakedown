@@ -716,13 +716,25 @@ pub(crate) fn build_resource_registration(spec: &ResourceSpec) -> syn::Result<To
                 ::shakedown::Neo4jResource::new()
             };
             if let Some(config) = &rest_config {
+                let mut enterprise_seen = false;
                 for (key, value) in config {
                     match key.to_string().as_str() {
                         "enterprise" => {
+                            if enterprise_seen {
+                                return Err(syn::Error::new(
+                                    key.span(),
+                                    "duplicate Neo4j configuration key `enterprise`",
+                                ));
+                            }
+                            enterprise_seen = true;
                             let enabled = bool_literal(value, "enterprise")?;
                             if enabled {
                                 builder_tokens = quote! {
                                     #builder_tokens.with_enterprise_license_accepted()
+                                };
+                            } else {
+                                builder_tokens = quote! {
+                                    #builder_tokens.with_community()
                                 };
                             }
                         }

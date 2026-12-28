@@ -94,7 +94,7 @@ async fn with_relational_resources(ctx: &mut Context) { ... }
 | `Mongo` | `mongodb` |
 | `MongoReplicaSet` | `mongodb-cluster` |
 | `Nats` | `nats` |
-| `Neo4j` | `neo4j` (`Neo4j(enterprise = true)` or `SHAKEDOWN_NEO4J_ACCEPT_LICENSE_AGREEMENT=yes` for Enterprise) |
+| `Neo4j` | `neo4j` (`Neo4j(enterprise = true)` or `SHAKEDOWN_NEO4J_ACCEPT_LICENSE_AGREEMENT=yes` for Enterprise; `Neo4j(enterprise = false)` forces Community) |
 | `Elasticsearch` | `elasticsearch` |
 | `OpenSearch` | `opensearch` |
 | `Qdrant` | `qdrant` |
@@ -102,6 +102,8 @@ async fn with_relational_resources(ctx: &mut Context) { ... }
 | `InfluxDb` | `influxdb` |
 | `Timescaledb` | `timescaledb` |
 | `Toxiproxy` | `fault-injection` |
+
+Neo4j Enterprise is an explicit opt-in. `Neo4j(enterprise = true)` and `SHAKEDOWN_NEO4J_ACCEPT_LICENSE_AGREEMENT=yes` cause the container to receive `NEO4J_ACCEPT_LICENSE_AGREEMENT=yes`, which accepts the [Neo4j Software Agreement](https://neo4j.com/legal-terms/software-agreement/). Evaluation use sends `eval` instead and is covered by the [Neo4j Software Evaluation Agreement](https://neo4j.com/legal-terms/software-eval-agreement/). Hold those rights before opting in; the person opting in must be authorized to transmit that acceptance.
 
 Example:
 

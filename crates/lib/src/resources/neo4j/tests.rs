@@ -1,9 +1,9 @@
 //! Neo4j resource unit tests (no Docker): edition defaults and the Enterprise opt-in.
 
-use super::{
-    Neo4jResource, DEFAULT_NEO4J_ENTERPRISE_IMAGE_TAG, DEFAULT_NEO4J_IMAGE_TAG,
-    NEO4J_ACCEPT_LICENSE_ENV, NEO4J_COMMUNITY_DATABASE,
+use super::resource::{
+    DEFAULT_NEO4J_ENTERPRISE_IMAGE_TAG, NEO4J_ACCEPT_LICENSE_ENV, NEO4J_COMMUNITY_DATABASE,
 };
+use super::{Neo4jResource, DEFAULT_NEO4J_IMAGE_TAG};
 use crate::error::ScenarioId;
 use crate::resources::Resource;
 use serial_test::serial;
@@ -43,6 +43,27 @@ fn enterprise_opt_in_switches_default_tag() {
 }
 
 #[test]
+fn evaluation_opt_in_switches_default_tag() {
+    // Given a Community resource
+    // When Enterprise evaluation acceptance is opted in
+    let resource = plain().with_enterprise_evaluation_accepted();
+    // Then the default tag switches to Enterprise
+    assert!(resource.enterprise_license_accepted());
+    assert_eq!(resource.image_tag(), DEFAULT_NEO4J_ENTERPRISE_IMAGE_TAG);
+}
+
+#[test]
+fn explicit_community_tag_survives_later_enterprise_opt_in() {
+    // Given an explicitly pinned Community tag
+    let resource = Neo4jResource::unconfigured()
+        .with_image_tag("5-community")
+        .with_enterprise_license_accepted();
+    // When we read the opted-in resource
+    // Then the explicit Community tag is kept
+    assert_eq!(resource.image_tag(), "5-community");
+}
+
+#[test]
 fn enterprise_opt_in_keeps_explicit_tag() {
     // Given an explicit Enterprise tag
     let resource = Neo4jResource::unconfigured()
@@ -60,7 +81,7 @@ fn debug_output_reports_edition_and_redacts_password() {
     let debug = format!("{:?}", plain().with_enterprise_license_accepted());
     // When we format Debug
     // Then the license flag is visible and the password is redacted
-    assert!(debug.contains("enterprise_license_accepted: true"));
+    assert!(debug.contains("license_acceptance: Commercial"));
     assert!(debug.contains("<redacted>"));
 }
 
@@ -115,7 +136,8 @@ fn license_env_opts_in_like_the_builder() {
 fn community_cleanup_covers_relationships_then_nodes_for_exact_and_isolated_namespaces() {
     // Given the Community teardown statements
     let [relationships, nodes] = super::resource::community_namespace_cleanup_cypher();
-    // Then relationships are deleted first, by their own namespace property
+    // When we inspect the teardown statements
+    // Then relationships are deleted first, by their own namespace property, in a bounded batch
     assert!(
         relationships.starts_with("MATCH ()-[r]->()"),
         "{relationships}"
@@ -128,15 +150,23 @@ fn community_cleanup_covers_relationships_then_nodes_for_exact_and_isolated_name
         relationships.contains("r.`shakedown_namespace` STARTS WITH $isolated_prefix"),
         "{relationships}"
     );
-    assert!(relationships.ends_with("DELETE r"), "{relationships}");
-    // And nodes are deleted afterwards, with the same namespace scope
+    assert!(relationships.contains("LIMIT $batch"), "{relationships}");
+    assert!(
+        relationships.contains("DELETE r RETURN count(*) AS deleted"),
+        "{relationships}"
+    );
+    // And nodes are deleted afterwards, with the same namespace scope and batch bound
     assert!(nodes.starts_with("MATCH (n)"), "{nodes}");
     assert!(nodes.contains("n.`shakedown_namespace` = $ns"), "{nodes}");
     assert!(
         nodes.contains("n.`shakedown_namespace` STARTS WITH $isolated_prefix"),
         "{nodes}"
     );
-    assert!(nodes.ends_with("DETACH DELETE n"), "{nodes}");
+    assert!(nodes.contains("LIMIT $batch"), "{nodes}");
+    assert!(
+        nodes.contains("DETACH DELETE n RETURN count(*) AS deleted"),
+        "{nodes}"
+    );
 }
 
 #[test]
@@ -153,6 +183,7 @@ fn community_cleanup_scope_includes_isolated_sub_namespaces_without_over_matchin
     );
 
     let in_scope = super::resource::community_namespace_in_cleanup_scope;
+    // When we ask which stamped namespaces belong to the parent
     // Then the exact namespace and its isolated sub-namespaces are cleaned up
     assert!(in_scope(&parent, &parent));
     assert!(in_scope(&child, &parent));
@@ -179,8 +210,9 @@ fn community_cleanup_scope_includes_isolated_sub_namespaces_without_over_matchin
         username: String::new(),
         password: String::new(),
         database: NEO4J_COMMUNITY_DATABASE.to_string(),
-        namespace: parent.clone(),
-        enterprise_database: false,
+        isolation: crate::resources::Neo4jIsolation::Community {
+            namespace: parent.clone(),
+        },
     };
     let runtime = tokio::runtime::Builder::new_current_thread()
         .build()
@@ -188,7 +220,17 @@ fn community_cleanup_scope_includes_isolated_sub_namespaces_without_over_matchin
     let isolated = runtime
         .block_on(bindings.isolate("analytics"))
         .expect("community isolate");
-    assert_eq!(isolated.namespace, child);
+    assert_eq!(isolated.namespace(), child);
+}
+
+#[test]
+fn community_namespace_index_covers_the_harness_label() {
+    // Given the Community namespace index statement
+    let statement = super::resource::community_namespace_index_cypher();
+    // When we inspect the index definition
+    // Then it indexes `shakedown_namespace` on the harness label helper writes apply
+    assert!(statement.contains("FOR (n:ShakedownGraph)"), "{statement}");
+    assert!(statement.contains("n.`shakedown_namespace`"), "{statement}");
 }
 
 #[test]

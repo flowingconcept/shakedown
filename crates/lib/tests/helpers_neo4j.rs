@@ -60,4 +60,14 @@ async fn neo4j_helpers_create_then_assert(ctx: &mut shakedown::Context) {
         .assert_relationship_exists("KNOWS", json!({ "since": 2024 }))
         .await
         .expect("assert_relationship_exists");
+    ctx.neo4j()
+        .expect("neo4j helpers")
+        .create_node("HelperStamp", json!({ "name": "stamped" }))
+        .await
+        .expect("create_node stamps the Community namespace");
+    ctx.neo4j()
+        .expect("neo4j helpers")
+        .assert_node_exists("HelperStamp", json!({ "name": "stamped" }))
+        .await
+        .expect("stamped helper node");
 }

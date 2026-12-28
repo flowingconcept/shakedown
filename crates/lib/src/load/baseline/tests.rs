@@ -121,8 +121,6 @@ fn regression_not_detected_within_tolerance() {
         dropped_iterations: 0,
         error_rate: 0.0,
         throughput: 0.0,
-        latency_definition: "successful iterations only; open-model latency from scheduled arrival"
-            .to_string(),
         p50_ns: Duration::from_millis(2).as_nanos() as u64,
         p90_ns: Duration::from_millis(3).as_nanos() as u64,
         p95_ns: Duration::from_millis(4).as_nanos() as u64,
@@ -156,8 +154,6 @@ fn regression_detected_when_latency_exceeds_tolerance() {
         dropped_iterations: 0,
         error_rate: 0.0,
         throughput: 0.0,
-        latency_definition: "successful iterations only; open-model latency from scheduled arrival"
-            .to_string(),
         p50_ns: Duration::from_millis(1).as_nanos() as u64,
         p90_ns: Duration::from_millis(2).as_nanos() as u64,
         p95_ns: Duration::from_millis(2).as_nanos() as u64,
@@ -193,8 +189,6 @@ fn error_rate_near_zero_uses_absolute_floor() {
         dropped_iterations: 0,
         error_rate: 0.001,
         throughput: 0.0,
-        latency_definition: "successful iterations only; open-model latency from scheduled arrival"
-            .to_string(),
         p50_ns: 1000,
         p90_ns: 1000,
         p95_ns: 1000,
@@ -256,8 +250,6 @@ fn render_comparison_markdown_includes_table_and_verdicts() {
         dropped_iterations: 0,
         error_rate: 0.0,
         throughput: 0.0,
-        latency_definition: "successful iterations only; open-model latency from scheduled arrival"
-            .to_string(),
         p50_ns: 1_000,
         p90_ns: 2_000,
         p95_ns: 2_000,
@@ -290,7 +282,6 @@ fn comparison_refuses_a_schema_one_baseline() {
         dropped_iterations: 0,
         error_rate: 0.0,
         throughput: 10.0,
-        latency_definition: String::new(),
         p50_ns: 1_000,
         p90_ns: 1_000,
         p95_ns: 1_000,
@@ -309,6 +300,13 @@ fn comparison_refuses_a_schema_one_baseline() {
     // Then comparison fails on schema instead of mixing metric definitions
     assert!(!result.passed);
     assert_eq!(result.metrics[0].name, "schema_version");
+    assert!(
+        result.metrics[0]
+            .limit_description
+            .contains("save a new baseline"),
+        "{}",
+        result.metrics[0].limit_description
+    );
 }
 
 #[test]
@@ -321,8 +319,6 @@ fn comparison_fails_latency_rows_when_no_iteration_succeeded() {
         dropped_iterations: 0,
         error_rate: 0.0,
         throughput: 0.0,
-        latency_definition: "successful iterations only; open-model latency from scheduled arrival"
-            .to_string(),
         p50_ns: Duration::from_millis(2).as_nanos() as u64,
         p90_ns: Duration::from_millis(3).as_nanos() as u64,
         p95_ns: Duration::from_millis(4).as_nanos() as u64,

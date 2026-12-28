@@ -56,6 +56,7 @@ struct MappingOverrides {
     mongo: Option<String>,
     nats: Option<String>,
     neo4j: Option<String>,
+    neo4j_namespace: Option<String>,
     duckdb: Option<String>,
     elasticsearch: Option<String>,
     opensearch: Option<String>,
@@ -83,6 +84,7 @@ impl MappingOverrides {
             mongo: None,
             nats: None,
             neo4j: None,
+            neo4j_namespace: None,
             duckdb: None,
             elasticsearch: None,
             opensearch: None,
@@ -119,6 +121,9 @@ impl MappingOverrides {
                 EnvMapping::Mongo { env_var, .. } => overrides.mongo = Some(env_var.clone()),
                 EnvMapping::Nats { env_var, .. } => overrides.nats = Some(env_var.clone()),
                 EnvMapping::Neo4j { env_var, .. } => overrides.neo4j = Some(env_var.clone()),
+                EnvMapping::Neo4jNamespace { env_var, .. } => {
+                    overrides.neo4j_namespace = Some(env_var.clone())
+                }
                 EnvMapping::DuckDb { env_var, .. } => overrides.duckdb = Some(env_var.clone()),
                 EnvMapping::Elasticsearch { env_var, .. } => {
                     overrides.elasticsearch = Some(env_var.clone());
@@ -263,8 +268,12 @@ fn inject_conventions(
         let key = overrides.neo4j.as_deref().unwrap_or("NEO4J_URI");
         environment.insert(key.to_string(), bindings.bolt_url.clone());
         // Community isolation is a namespace the service must stamp on the graph data it writes.
-        if !bindings.namespace.is_empty() {
-            environment.insert("NEO4J_NAMESPACE".to_string(), bindings.namespace.clone());
+        if !bindings.namespace().is_empty() {
+            let key = overrides
+                .neo4j_namespace
+                .as_deref()
+                .unwrap_or("NEO4J_NAMESPACE");
+            environment.insert(key.to_string(), bindings.namespace().to_string());
         }
     }
 
@@ -546,8 +555,24 @@ fn resolve_env_mapping(
         } => context
             .neo4j_bindings_named(binding_lookup_key(binding_name))
             .map(|bindings| (env_var.clone(), bindings.bolt_url.clone())),
+        #[cfg(feature = "neo4j")]
+        EnvMapping::Neo4jNamespace {
+            env_var,
+            binding_name,
+        } => context
+            .neo4j_bindings_named(binding_lookup_key(binding_name))
+            .and_then(|bindings| {
+                let namespace = bindings.namespace();
+                if namespace.is_empty() {
+                    None
+                } else {
+                    Some((env_var.clone(), namespace.to_string()))
+                }
+            }),
         #[cfg(not(feature = "neo4j"))]
         EnvMapping::Neo4j { .. } => None,
+        #[cfg(not(feature = "neo4j"))]
+        EnvMapping::Neo4jNamespace { .. } => None,
         #[cfg(feature = "duckdb")]
         EnvMapping::DuckDb {
             env_var,

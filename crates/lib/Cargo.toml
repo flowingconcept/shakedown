@@ -15,41 +15,7 @@ categories = ["development-tools::testing"]
 
 [package.metadata.docs.rs]
 # `all-features` would enable `no-diagnostics` and hide the live Docker diagnostics surface.
-features = [
-    "grpc",
-    "tcp-mock-services",
-    "udp-mock-services",
-    "diagnostics",
-    "kafka",
-    "kafka-cluster",
-    "postgres",
-    "postgres-cluster",
-    "mariadb",
-    "mysql",
-    "sqlite",
-    "sqlx",
-    "duckdb",
-    "outbox",
-    "rabbitmq",
-    "rabbitmq-cluster",
-    "fault-injection",
-    "redis",
-    "valkey",
-    "redis-sentinel",
-    "mongodb",
-    "mongodb-cluster",
-    "nats",
-    "neo4j",
-    "elasticsearch",
-    "opensearch",
-    "qdrant",
-    "weaviate",
-    "influxdb",
-    "timescaledb",
-    "cluster",
-    "services",
-    "load",
-]
+features = ["docs"]
 rustdoc-args = ["--cfg", "docsrs"]
 
 # Published as `shakedown-rs` (the `shakedown` name on crates.io belongs to another project).
@@ -373,6 +339,42 @@ cluster = ["dep:bollard"]
 services = ["dep:testcontainers", "dep:reqwest", "diagnostics"]
 # Open-model load profiles, metrics, and scheduling
 load = ["dep:hdrhistogram", "dep:base64"]
+# Documentation surface for docs.rs, CI, and `just doc`. Every integration except `no-diagnostics`.
+docs = [
+    "grpc",
+    "tcp-mock-services",
+    "udp-mock-services",
+    "diagnostics",
+    "kafka",
+    "kafka-cluster",
+    "postgres",
+    "postgres-cluster",
+    "mariadb",
+    "mysql",
+    "sqlite",
+    "sqlx",
+    "duckdb",
+    "outbox",
+    "rabbitmq",
+    "rabbitmq-cluster",
+    "fault-injection",
+    "redis",
+    "valkey",
+    "redis-sentinel",
+    "mongodb",
+    "mongodb-cluster",
+    "nats",
+    "neo4j",
+    "elasticsearch",
+    "opensearch",
+    "qdrant",
+    "weaviate",
+    "influxdb",
+    "timescaledb",
+    "cluster",
+    "services",
+    "load",
+]
 
 # LoadHandle open-model scheduling + event log merge (no Docker)
 [[test]]
@@ -722,6 +724,12 @@ required-features = ["neo4j"]
 [[test]]
 name = "helpers_neo4j"
 path = "tests/helpers_neo4j.rs"
+required-features = ["neo4j"]
+
+# Overlapping Neo4j Community scenarios on the shared suite server (Docker); ignored unless --ignored
+[[test]]
+name = "neo4j_community_isolation"
+path = "tests/neo4j_community_isolation.rs"
 required-features = ["neo4j"]
 
 # Elasticsearch suite + bindings (Docker); ignored unless --ignored

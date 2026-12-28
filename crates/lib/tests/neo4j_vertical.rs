@@ -49,7 +49,7 @@ async fn neo4j_provisions_and_sets_bindings() {
                         "Community scenarios share the default database"
                     );
                     assert!(
-                        !bindings.namespace.is_empty(),
+                        !bindings.namespace().is_empty(),
                         "Community scenarios isolate graph data with a harness namespace"
                     );
                 }
