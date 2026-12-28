@@ -373,6 +373,7 @@ fn latency_includes_queueing_while_service_time_does_not() {
     let metrics = LoadMetrics::new(accumulator);
     let latency = metrics.p50();
     let service = metrics.service_time_quantile(0.5);
+    // Then latency is ~50 ms from the scheduled arrival, while service time is ~5 ms
     assert!(
         latency >= Duration::from_micros(49_950) && latency <= Duration::from_micros(50_050),
         "latency from scheduled arrival, got {latency:?}"

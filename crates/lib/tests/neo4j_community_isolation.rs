@@ -22,7 +22,8 @@ async fn overlapping_community_scenarios_keep_and_clean_only_their_own_graph() {
 
     let first_written = both_written.clone();
     let first_end = first_may_end.clone();
-    let first = tokio::spawn(async move {
+    let first_done = first_torn_down.clone();
+    let first = async move {
         let mut context = Context::new();
         context.register_builtin(BuiltinResource::Neo4j(
             Neo4jResource::new().with_image_tag_from_env(),
@@ -55,12 +56,14 @@ async fn overlapping_community_scenarios_keep_and_clean_only_their_own_graph() {
         )
         .await
         .expect("first scenario");
-    });
+        // The first scenario has finished and torn down its graph.
+        first_done.notify_one();
+    };
 
     let second_written = both_written.clone();
     let second_end = first_may_end.clone();
     let second_torn = first_torn_down.clone();
-    let second = tokio::spawn(async move {
+    let second = async move {
         let mut context = Context::new();
         context.register_builtin(BuiltinResource::Neo4j(
             Neo4jResource::new().with_image_tag_from_env(),
@@ -119,11 +122,10 @@ async fn overlapping_community_scenarios_keep_and_clean_only_their_own_graph() {
         )
         .await
         .expect("second scenario");
-    });
+    };
 
-    first.await.expect("first task");
-    first_torn_down.notify_one();
-    second.await.expect("second task");
+    // Both scenarios run concurrently on this task, so neither future needs to be `Send`.
+    tokio::join!(first, second);
 }
 
 async fn write_matching_graph(scenario_context: &mut Context) {
