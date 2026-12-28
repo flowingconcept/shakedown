@@ -37,7 +37,7 @@ use std::sync::OnceLock;
 const MONGO_PORT: u16 = 27017;
 const DEFAULT_IMAGE_TAG: &str = "7";
 const DEFAULT_REPLICA_SET_ID: &str = "rs0";
-const PROVISION_TIMEOUT: Duration = Duration::from_secs(60);
+const PROVISION_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[allow(clippy::large_enum_variant)]
 enum SuiteMongoRsState {

@@ -16,6 +16,7 @@ env:
 jobs:
   vertical-smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     strategy:
       fail-fast: false
       matrix:
@@ -23,21 +24,27 @@ jobs:
           - name: in-process
             features: sqlite,duckdb
             binaries: binary(sqlite_vertical) | binary(duckdb_vertical) | binary(isolatable_vertical)
+            test_threads: 4
           - name: sql
             features: postgres,postgres-cluster,mariadb,mysql,timescaledb
             binaries: binary(postgres_vertical) | binary(postgres_replica_set_vertical) | binary(mariadb_vertical) | binary(mysql_vertical) | binary(timescaledb_vertical)
+            test_threads: 1
           - name: cache-and-bus
             features: redis,valkey,redis-sentinel,nats,kafka-cluster,rabbitmq-cluster
             binaries: binary(redis_vertical) | binary(valkey_vertical) | binary(redis_sentinel_vertical) | binary(nats_vertical) | binary(kafka_cluster_vertical) | binary(rabbit_cluster_vertical)
+            test_threads: 1
           - name: document-and-graph
             features: mongodb,mongodb-cluster,neo4j
             binaries: binary(mongo_vertical) | binary(mongo_replica_set_vertical) | binary(neo4j_vertical)
+            test_threads: 1
           - name: search-vector-series
             features: elasticsearch,opensearch,qdrant,weaviate,influxdb
             binaries: binary(elasticsearch_vertical) | binary(opensearch_vertical) | binary(qdrant_vertical) | binary(weaviate_vertical) | binary(influxdb_vertical)
+            test_threads: 1
           - name: fault
             features: fault-injection
             binaries: binary(toxiproxy_vertical)
+            test_threads: 1
     name: vertical-smoke (${{ matrix.group.name }})
     steps:
       - uses: actions/checkout@v4
@@ -79,3 +86,5 @@ jobs:
           cargo nextest run -p shakedown-rs --features ${{ matrix.group.features }}
           -E '${{ matrix.group.binaries }}'
           --run-ignored all
+          --test-threads ${{ matrix.group.test_threads }}
+          --no-fail-fast

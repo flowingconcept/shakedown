@@ -31,7 +31,7 @@ const RABBIT_MGMT_PORT: u16 = 15672;
 /// **`rabbitmq:<tag>-management`** so the management API is available for quorum leadership queries.
 const DEFAULT_IMAGE_TAG: &str = "4.0-management";
 const DEFAULT_NODE_COUNT: usize = 3;
-const PROVISION_TIMEOUT: Duration = Duration::from_secs(120);
+const PROVISION_TIMEOUT: Duration = Duration::from_secs(240);
 
 #[allow(clippy::large_enum_variant)]
 enum SuiteRabbitClusterState {

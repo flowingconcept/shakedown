@@ -313,24 +313,42 @@ impl Resource for WeaviateResource {
             "{}/v1/.well-known/ready",
             self.rest_url.trim_end_matches('/')
         );
-        let response = reqwest::Client::new()
-            .get(&ready_url)
-            .send()
-            .await
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(4))
+            .build()
             .map_err(|error| InfrastructureError::Readiness {
                 resource: RESOURCE_NAME.into(),
-                source: Box::new(std::io::Error::other(error.to_string())),
+                source: Box::new(error),
             })?;
-        if !response.status().is_success() {
-            return Err(InfrastructureError::Readiness {
-                resource: RESOURCE_NAME.into(),
-                source: Box::new(std::io::Error::other(format!(
-                    "GET /v1/.well-known/ready returned HTTP {}",
-                    response.status()
-                ))),
-            });
+        const ATTEMPTS: u32 = 30;
+        for attempt in 0..ATTEMPTS {
+            match client.get(&ready_url).send().await {
+                Ok(response) if response.status().is_success() => return Ok(()),
+                Ok(response) if attempt + 1 == ATTEMPTS => {
+                    return Err(InfrastructureError::Readiness {
+                        resource: RESOURCE_NAME.into(),
+                        source: Box::new(std::io::Error::other(format!(
+                            "GET /v1/.well-known/ready returned HTTP {}",
+                            response.status()
+                        ))),
+                    });
+                }
+                Err(error) if attempt + 1 == ATTEMPTS => {
+                    return Err(InfrastructureError::Readiness {
+                        resource: RESOURCE_NAME.into(),
+                        source: Box::new(std::io::Error::other(error.to_string())),
+                    });
+                }
+                Ok(_) | Err(_) => {}
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
-        Ok(())
+        Err(InfrastructureError::Readiness {
+            resource: RESOURCE_NAME.into(),
+            source: Box::new(std::io::Error::other(
+                "Weaviate readiness: attempts exhausted",
+            )),
+        })
     }
 
     async fn apply_default_seed(&mut self) -> Result<(), InfrastructureError> {

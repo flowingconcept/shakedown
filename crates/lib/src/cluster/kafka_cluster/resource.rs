@@ -31,7 +31,7 @@ const KAFKA_NATIVE_IMAGE: &str = "apache/kafka-native";
 const DEFAULT_IMAGE_TAG: &str = "3.8.0";
 const START_SCRIPT: &str = "/opt/kafka/testcontainers_start.sh";
 const DEFAULT_RF: usize = 1;
-const PROVISION_TIMEOUT: Duration = Duration::from_secs(60);
+const PROVISION_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[allow(clippy::large_enum_variant)]
 enum SuiteKafkaClusterState {
@@ -400,6 +400,7 @@ async fn provision_suite_inner(
                             .with_network(network_name)
                             .with_container_name(dns_name.as_str())
                             .with_label(SHAKEDOWN_DOCKER_LABEL_KEY, SHAKEDOWN_DOCKER_LABEL_VALUE)
+                            .with_startup_timeout(Duration::from_secs(120))
                             .start()
                             .await
                             .map_err(map_tc_err)
@@ -423,7 +424,7 @@ async fn provision_suite_inner(
                 .join(",");
 
             timeout(
-                Duration::from_secs(45),
+                Duration::from_secs(90),
                 wait_for_kafka_cluster_metadata(bootstrap.as_str(), node_count),
             )
             .await
