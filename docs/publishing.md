@@ -6,7 +6,12 @@ Do not publish from a dirty or unpushed tree. Publishing a version on crates.io 
 
 ## 1. Preconditions
 
-- The release PR from `release/0.1.0-prep` into `master` is merged, and the unpublished wording in `README.md` and `CHANGELOG.md` was flipped in the last commit of that PR. `v0.1.0` will point at that commit.
+- The release PR from `release/0.1.0-prep` into `master` is merged. Merge commits, squash merges, and rebase merges each create a new commit on `master`, so check out the merged commit on `master` (`git checkout master && git pull`) and use that commit for verification, publishing, and tagging.
+- The unpublished wording was flipped in the last commit of the release PR, so the merged commit on `master` contains the published wording in every file that carried it:
+  - `README.md`: the docs.rs link no longer says the API reference is empty until a publish.
+  - `CHANGELOG.md`: the docs.rs sentence no longer says the API reference stays empty until 0.1.0 is published.
+  - `docs/README.md`: the API reference row no longer says `(empty until a publish; 0.1.0 is not published)`.
+- `v0.1.0` will point at that merged commit on `master`.
 - The working tree is clean (`git status --short` prints nothing) and HEAD is the commit that will be tagged.
 - `Cargo.lock` has no yanked pins, and both crate directories contain `LICENSE`.
 - You are logged in to crates.io (`cargo login`) with rights to publish `shakedown-macros` and `shakedown-rs`.
@@ -64,7 +69,7 @@ cargo publish --locked -p shakedown-rs
 
 ## 6. Tag `v0.1.0`
 
-Tag the published commit, which is the commit with the unpublished wording flipped:
+Tag the published commit: the merged commit on `master` that contains the unpublished wording flipped:
 
 ```bash
 git tag -a v0.1.0 -m "Shakedown 0.1.0"
@@ -83,3 +88,14 @@ Create the GitHub Release from the `v0.1.0` tag, using the `0.1.0` notes in `CHA
 - `SECURITY.md` still describes the latest published `0.X` line.
 - The Neo4j Community shared-database caveat is still in the operator docs.
 
+## Recovery from a partial or defective release
+
+- **`shakedown-macros` 0.1.0 is published but `shakedown-rs` 0.1.0 failed:** fix nothing on a new commit unless the failure requires a source change. Check out the same merged commit on `master` that published `shakedown-macros`, confirm `cargo info shakedown-macros@0.1.0` resolves, then resume at step 5 and publish only `shakedown-rs`. Do not republish `shakedown-macros`; crates.io rejects a version that already exists. If a source change is required, the published `shakedown-macros` 0.1.0 cannot be replaced, so yank it (below) and release a new version of both crates.
+- **A published 0.1.0 is defective:** withdraw it before releasing a correction:
+
+```bash
+cargo yank --version 0.1.0 shakedown-rs
+cargo yank --version 0.1.0 shakedown-macros
+```
+
+  Yanking stops new dependents from selecting 0.1.0 but does not delete it; existing lock files keep using it. Then publish the fix as 0.1.1 from a new release commit. A yanked version can be restored with `cargo yank --undo`.

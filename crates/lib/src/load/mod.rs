@@ -22,7 +22,7 @@
 //!   [`LoadMetrics::failure_latency_quantile`]; the error rate is still counted on every completion.
 //! - **Open model: from the scheduled arrival.** Latency runs from when an arrival was due to when
 //!   it completed, so time spent waiting for a free worker ([`SaturationPolicy::Queue`]) or behind a
-//!   late scheduler is included (no coordinated omission). The work alone is
+//!   late scheduler is included (no coordinated omission for recorded iterations; dropped arrivals under the default [`SaturationPolicy::Drop`] are not sampled). The work alone is
 //!   [`LoadMetrics::service_time_quantile`]. Closed-model latency is the service time.
 //! - **Throughput** is completions per second of the run's window, which ends when the driver
 //!   finished the profile and in-flight open-model work has drained ([`LoadMetrics::throughput`]).

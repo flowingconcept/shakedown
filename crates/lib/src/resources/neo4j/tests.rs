@@ -145,11 +145,11 @@ fn community_cleanup_scope_includes_isolated_sub_namespaces_without_over_matchin
 
     // Given a Community scenario namespace and namespaces deepened by isolate
     let parent = sanitize_resource_namespace("orders", 63);
-    let child = format!("{parent}_{}", sanitize_resource_namespace("analytics", 63));
-    let grandchild = format!("{child}_{}", sanitize_resource_namespace("retry", 63));
+    let child = format!("{parent}:{}", sanitize_resource_namespace("analytics", 63));
+    let grandchild = format!("{child}:{}", sanitize_resource_namespace("retry", 63));
     assert_eq!(
         super::resource::community_isolated_namespace_prefix(&parent),
-        format!("{parent}_shakedown_")
+        format!("{parent}:")
     );
 
     let in_scope = super::resource::community_namespace_in_cleanup_scope;
@@ -159,9 +159,11 @@ fn community_cleanup_scope_includes_isolated_sub_namespaces_without_over_matchin
     assert!(in_scope(&grandchild, &parent));
     // And unrelated namespaces that only share a textual prefix are left alone
     let sibling = sanitize_resource_namespace("orders_archive", 63);
+    let shared_word = sanitize_resource_namespace("orders_shakedown_retry", 63);
     let glued = format!("{parent}archive");
     let other = sanitize_resource_namespace("payments", 63);
     assert!(!in_scope(&sibling, &parent), "{sibling}");
+    assert!(!in_scope(&shared_word, &parent), "{shared_word}");
     assert!(!in_scope(&glued, &parent), "{glued}");
     assert!(!in_scope(&other, &parent), "{other}");
     // And a parent is not cleaned up by one of its own sub-namespaces
@@ -187,4 +189,56 @@ fn community_cleanup_scope_includes_isolated_sub_namespaces_without_over_matchin
         .block_on(bindings.isolate("analytics"))
         .expect("community isolate");
     assert_eq!(isolated.namespace, child);
+}
+
+#[test]
+fn community_namespaces_are_unique_for_every_provisioned_resource() {
+    use super::resource::community_namespace_for_scenario;
+
+    // Given scenario ids that sanitize to the same namespace: the same test name, and ids that
+    // differ only past the 63-character truncation limit
+    let long_a = format!("{}_alpha", "x".repeat(80));
+    let long_b = format!("{}_beta", "x".repeat(80));
+    // When each is provisioned, twice for the same id (two Neo4j resources in one scenario)
+    let namespaces = [
+        community_namespace_for_scenario("orders"),
+        community_namespace_for_scenario("orders"),
+        community_namespace_for_scenario(&long_a),
+        community_namespace_for_scenario(&long_b),
+    ];
+    // Then every provisioned resource gets its own namespace
+    let distinct: std::collections::HashSet<_> = namespaces.iter().collect();
+    assert_eq!(distinct.len(), namespaces.len(), "{namespaces:?}");
+    assert!(namespaces[0].starts_with("shakedown_orders_"));
+}
+
+#[test]
+fn community_cleanup_of_one_scenario_never_reaches_another_scenarios_namespace() {
+    use super::resource::{community_namespace_for_scenario, community_namespace_in_cleanup_scope};
+
+    // Given scenario `orders` and an independent scenario `orders_shakedown_retry`
+    let orders = community_namespace_for_scenario("orders");
+    let retry = community_namespace_for_scenario("orders_shakedown_retry");
+    let retry_isolated = format!("{retry}:shakedown_analytics");
+    // When `orders` is torn down
+    // Then neither the other scenario nor its isolated sub-namespace is in scope
+    assert!(
+        !community_namespace_in_cleanup_scope(&retry, &orders),
+        "{retry}"
+    );
+    assert!(!community_namespace_in_cleanup_scope(
+        &retry_isolated,
+        &orders
+    ));
+    // And a second resource provisioned for the same scenario id is independent too
+    let orders_again = community_namespace_for_scenario("orders");
+    assert!(!community_namespace_in_cleanup_scope(
+        &orders_again,
+        &orders
+    ));
+    // While its own isolated sub-namespaces are still cleaned up
+    assert!(community_namespace_in_cleanup_scope(
+        &format!("{orders}:shakedown_analytics"),
+        &orders
+    ));
 }

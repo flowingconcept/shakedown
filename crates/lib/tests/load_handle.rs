@@ -957,3 +957,144 @@ async fn open_model_pause_is_excluded_from_latency() {
     .await
     .expect("run_scenario");
 }
+
+#[tokio::test(start_paused = true)]
+async fn open_model_slow_iteration_finishes_within_the_drain_grace() {
+    let mut context = Context::new();
+
+    // Given an open-model profile of 100 ms whose single iteration takes 1 s, within the 5 s grace
+    let profile = LoadProfile::open_model()
+        .phase(LoadPhase::constant(
+            Duration::from_millis(100),
+            Rate::per_second(10.0),
+        ))
+        .workers(1)
+        .max_workers(1)
+        .build()
+        .expect("profile");
+    let started = tokio::time::Instant::now();
+    let handle = context
+        .start_load("slow-drain", profile, || async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            Ok::<(), &str>(())
+        })
+        .await
+        .expect("start_load");
+
+    // When the run is stopped after the profile ends
+    let metrics = handle.stop().await.expect("stop");
+
+    // Then stop waited for the slow iteration and recorded it as a success
+    assert!(
+        started.elapsed() >= Duration::from_secs(1),
+        "stop returned before the slow iteration finished ({:?})",
+        started.elapsed()
+    );
+    assert_eq!(metrics.successful_operations(), 1);
+    assert_eq!(metrics.failed_operations(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn open_model_hung_iteration_is_aborted_after_the_drain_grace_and_recorded() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-hung-drain",
+        |scenario_context| {
+            Box::pin(async move {
+                // Given an open-model profile whose iteration never finishes
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant(
+                        Duration::from_millis(100),
+                        Rate::per_second(10.0),
+                    ))
+                    .workers(1)
+                    .max_workers(1)
+                    .build()
+                    .expect("profile");
+                let started = tokio::time::Instant::now();
+                let handle = scenario_context
+                    .start_load("hung-drain", profile, || async {
+                        tokio::time::sleep(Duration::from_secs(3600)).await;
+                        Ok::<(), &str>(())
+                    })
+                    .await
+                    .expect("start_load");
+
+                // When the run is stopped after the profile ends
+                let metrics = handle.stop().await.expect("stop");
+
+                // Then stop returned once the grace period expired, and the aborted iteration
+                // is recorded as a failure
+                let elapsed = started.elapsed();
+                assert!(
+                    elapsed >= Duration::from_secs(5) && elapsed < Duration::from_secs(60),
+                    "drain was not bounded by the grace period ({elapsed:?})"
+                );
+                assert_eq!(metrics.successful_operations(), 0);
+                assert_eq!(metrics.failed_operations(), 1);
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
+
+    // And the timeline names the aborted iteration
+    assert!(
+        event_log.events().any(|event| event
+            .message
+            .contains("iteration aborted before it completed")),
+        "expected an aborted-iteration timeline row"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropping_a_handle_during_the_open_model_drain_aborts_the_iteration() {
+    struct DropFlag(Arc<std::sync::atomic::AtomicBool>);
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let mut context = Context::new();
+
+    // Given an open-model run whose iteration never finishes, so the driver waits in its drain
+    let iteration_dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = Arc::new(DropFlag(iteration_dropped.clone()));
+    let profile = LoadProfile::open_model()
+        .phase(LoadPhase::constant(
+            Duration::from_millis(100),
+            Rate::per_second(10.0),
+        ))
+        .workers(1)
+        .max_workers(1)
+        .build()
+        .expect("profile");
+    let handle = context
+        .start_load("drop-drain", profile, move || {
+            let _flag = flag.clone();
+            async {
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+                Ok::<(), &str>(())
+            }
+        })
+        .await
+        .expect("start_load");
+    let metrics = handle.metrics();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    // When the handle is dropped while the driver drains
+    drop(handle);
+    tokio::time::sleep(Duration::from_secs(12)).await;
+
+    // Then the hung iteration was aborted instead of being left running
+    assert!(
+        iteration_dropped.load(Ordering::SeqCst),
+        "iteration kept running after the handle was dropped during the drain"
+    );
+    assert_eq!(metrics.failed_operations(), 1);
+}

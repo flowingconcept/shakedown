@@ -216,3 +216,23 @@ fn no_regression_from_fails_with_comparison_table() {
 
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn tail_ratio_fails_when_no_iteration_succeeded() {
+    // Given a run whose every completed iteration failed
+    let epoch = std::time::Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    accumulator.record_failure(epoch, Duration::from_millis(4));
+    accumulator.record_failure(epoch + Duration::from_millis(1), Duration::from_millis(5));
+    let metrics = LoadMetrics::new(accumulator);
+    // When we assert the tail ratio under a generous limit
+    let error = metrics
+        .assert("all_failed")
+        .tail_ratio_under(100.0)
+        .expect_err("tail ratio must fail with no successes");
+    // Then it fails instead of treating the empty success latency as a ratio of zero
+    assert!(matches!(
+        error,
+        ShakedownError::PerformanceAssertionFailed(_)
+    ));
+}

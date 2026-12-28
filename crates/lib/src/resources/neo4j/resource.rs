@@ -120,12 +120,29 @@ async fn run_return_one_default_db(host: &str, bolt_port: u16) -> Result<(), Inf
 /// Prefix shared by every Community namespace deepened from `namespace` through
 /// [`crate::resources::Isolatable::isolate`].
 ///
-/// Community `isolate` builds the sub-namespace as `{parent}_{suffix}`, and `suffix` comes from
-/// [`sanitize_resource_namespace`], which always starts with `shakedown_`. Matching
-/// `{namespace}_shakedown_` therefore covers direct and nested isolates without matching an
-/// unrelated scenario whose namespace merely extends this one (for example `{namespace}_extra`).
+/// Community `isolate` builds the sub-namespace as `{parent}:{suffix}`. Sanitized scenario
+/// namespaces only contain lowercase alphanumerics and `_`, so `:` never appears in them and
+/// matching `{namespace}:` covers direct and nested isolates without matching any other
+/// scenario's namespace, however its name extends this one.
 pub(crate) fn community_isolated_namespace_prefix(namespace: &str) -> String {
-    format!("{namespace}_shakedown_")
+    format!("{namespace}{COMMUNITY_ISOLATE_DELIMITER}")
+}
+
+/// Separates a Community namespace from the suffix added by `isolate`. Cannot occur in a
+/// sanitized scenario namespace.
+pub(crate) const COMMUNITY_ISOLATE_DELIMITER: char = ':';
+
+/// Community namespace for one provisioned resource: the sanitized scenario id plus a suffix
+/// unique within this process.
+///
+/// Scenario ids are test function names, so two scenarios in different modules, ids that only
+/// differ past the truncation limit, or two Neo4j resources in one scenario can share a sanitized
+/// id. The suffix keeps every provisioned resource's namespace distinct, including from
+/// namespaces left behind by an earlier resource whose cleanup failed.
+pub(crate) fn community_namespace_for_scenario(scenario_id: &str) -> String {
+    static NEXT_NAMESPACE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let unique = NEXT_NAMESPACE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    format!("{}_{unique}", sanitize_resource_namespace(scenario_id, 63))
 }
 
 /// Whether a stamped `shakedown_namespace` value belongs to `namespace` or to one of the
@@ -159,8 +176,12 @@ pub(crate) fn community_namespace_cleanup_cypher() -> [String; 2] {
 /// **Suite lifecycle:** one server per process, refcounted across scenarios.
 ///
 /// **Default: Community Edition** (`5-community`, no license acceptance). Community has a single
-/// user database, so every scenario gets [`NEO4J_COMMUNITY_DATABASE`]. The harness stamps
-/// [`NEO4J_NAMESPACE_PROPERTY`] from the scenario id; helpers inject `$shakedown_namespace`.
+/// user database, so every scenario gets [`NEO4J_COMMUNITY_DATABASE`]. Each provisioned resource gets its own
+/// harness namespace on [`NEO4J_NAMESPACE_PROPERTY`], derived from the scenario id plus a suffix
+/// unique within the process. [`crate::resources::neo4j::Neo4jHelpers::execute_cypher`] and
+/// [`crate::resources::neo4j::Neo4jHelpers::query_cypher`] bind `$shakedown_namespace` but send
+/// the query unchanged, so the query must stamp or filter on the property itself;
+/// `assert_node_exists` and `assert_relationship_exists` add the namespace filter themselves.
 /// Teardown deletes nodes and relationships that carry that namespace, including those in
 /// sub-namespaces deepened from it by [`crate::resources::Isolatable::isolate`].
 ///
@@ -335,6 +356,10 @@ impl Neo4jResource {
 
     /// Override the image tag (e.g. `5-community`, `5-enterprise` or a digest-pinned tag). Image name
     /// stays `neo4j`. An Enterprise tag also needs [`Self::with_enterprise_license_accepted`].
+    ///
+    /// Shakedown recognizes an Enterprise image only when the tag contains `enterprise`
+    /// (case-insensitive). Every other tag, including a digest-only reference, is treated as
+    /// Community.
     pub fn with_image_tag(mut self, tag: impl Into<String>) -> Self {
         self.image_tag = Some(tag.into());
         self
@@ -413,7 +438,7 @@ impl Resource for Neo4jResource {
         let namespace = if enterprise {
             String::new()
         } else {
-            sanitize_resource_namespace(scenario_id.as_str(), 63)
+            community_namespace_for_scenario(scenario_id.as_str())
         };
         let want_key = image_fingerprint(&self.image_tag, enterprise);
 
@@ -583,24 +608,46 @@ impl Resource for Neo4jResource {
         let host = self.host.clone().unwrap_or_default();
         let bolt_port = self.bolt_port.unwrap_or(NEO4J_BOLT_PORT);
 
+        // Cleanup failures are kept and reported after the suite reference is released, so a
+        // failed cleanup cannot leak the shared server or pass as a successful teardown.
+        let mut cleanup_failure: Option<String> = None;
         if self.enterprise_database && !database_name.is_empty() {
-            if let Ok(graph) = graph_system(host.as_str(), bolt_port).await {
-                let drop_cypher = format!("DROP DATABASE `{database_name}` IF EXISTS");
-                let _ = graph.run(query(&drop_cypher)).await;
+            let drop_cypher = format!("DROP DATABASE `{database_name}` IF EXISTS");
+            let dropped = match graph_system(host.as_str(), bolt_port).await {
+                Ok(graph) => graph
+                    .run(query(&drop_cypher))
+                    .await
+                    .map_err(|error| error.to_string()),
+                Err(error) => Err(error.to_string()),
+            };
+            if let Err(error) = dropped {
+                cleanup_failure = Some(format!(
+                    "dropping Enterprise database `{database_name}` failed: {error}"
+                ));
             }
         } else if !namespace.is_empty() {
-            if let Ok(graph) =
-                graph_for_database(host.as_str(), bolt_port, NEO4J_COMMUNITY_DATABASE).await
-            {
-                let isolated_prefix = community_isolated_namespace_prefix(namespace.as_str());
-                for cleanup_cypher in community_namespace_cleanup_cypher() {
-                    let _ = graph
-                        .run(
-                            query(&cleanup_cypher)
-                                .param("ns", namespace.as_str())
-                                .param("isolated_prefix", isolated_prefix.as_str()),
-                        )
-                        .await;
+            match graph_for_database(host.as_str(), bolt_port, NEO4J_COMMUNITY_DATABASE).await {
+                Ok(graph) => {
+                    let isolated_prefix = community_isolated_namespace_prefix(namespace.as_str());
+                    for cleanup_cypher in community_namespace_cleanup_cypher() {
+                        if let Err(error) = graph
+                            .run(
+                                query(&cleanup_cypher)
+                                    .param("ns", namespace.as_str())
+                                    .param("isolated_prefix", isolated_prefix.as_str()),
+                            )
+                            .await
+                        {
+                            cleanup_failure.get_or_insert(format!(
+                                "deleting Community graph data for namespace `{namespace}`                                  failed: {error}"
+                            ));
+                        }
+                    }
+                }
+                Err(error) => {
+                    cleanup_failure = Some(format!(
+                        "connecting to delete Community graph data for namespace `{namespace}`                          failed: {error}"
+                    ));
                 }
             }
         }
@@ -632,6 +679,12 @@ impl Resource for Neo4jResource {
         self.database_name.clear();
         self.namespace.clear();
         self.enterprise_database = false;
-        Ok(())
+        match cleanup_failure {
+            Some(detail) => Err(InfrastructureError::Teardown {
+                resource: "neo4j".into(),
+                source: Box::new(std::io::Error::other(detail)),
+            }),
+            None => Ok(()),
+        }
     }
 }

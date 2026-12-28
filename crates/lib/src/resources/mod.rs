@@ -1585,7 +1585,11 @@ impl Isolatable for Neo4jBindings {
                 username: self.username.clone(),
                 password: self.password.clone(),
                 database: self.database.clone(),
-                namespace: format!("{}_{suffix}", self.namespace),
+                namespace: format!(
+                    "{}{}{suffix}",
+                    self.namespace,
+                    neo4j::COMMUNITY_ISOLATE_DELIMITER
+                ),
                 enterprise_database: false,
             });
         }
@@ -2270,7 +2274,7 @@ mod tests {
             .expect("Community isolate must not need Docker");
         // Then the sub-context keeps the shared database and deepens the namespace
         assert_eq!(isolated.database, "neo4j");
-        assert_eq!(isolated.namespace, "shakedown_parent_shakedown_analytics");
+        assert_eq!(isolated.namespace, "shakedown_parent:shakedown_analytics");
         assert!(!isolated.enterprise_database);
     }
 

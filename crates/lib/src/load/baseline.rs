@@ -189,6 +189,11 @@ impl From<&ComparisonResult> for ReportComparison {
 }
 
 /// Compare steady-state aggregates from `current` to frozen `baseline` numbers using `tolerance`.
+///
+/// Baselines use schema version 2, which records the success-only latency and run-window
+/// throughput definitions. A baseline saved under schema version 1 fails the comparison on
+/// `schema_version`; save a new baseline with [`LoadMetrics::save_baseline`]. The p50, p95, and
+/// p99 rows fail when the current steady-state window has no successful iterations.
 pub fn compare_load_metrics_to_baseline(
     current: &LoadMetrics,
     baseline: &LoadBaseline,
@@ -216,24 +221,20 @@ pub fn compare_load_metrics_to_baseline(
     let mut rows = Vec::new();
     let threshold_pct = tolerance.percent;
 
-    rows.push(compare_latency_ns_row(
-        "p50",
-        summary.p50_ns,
-        current.p50().as_nanos() as u64,
-        threshold_pct,
-    ));
-    rows.push(compare_latency_ns_row(
-        "p95",
-        summary.p95_ns,
-        current.p95().as_nanos() as u64,
-        threshold_pct,
-    ));
-    rows.push(compare_latency_ns_row(
-        "p99",
-        summary.p99_ns,
-        current.p99().as_nanos() as u64,
-        threshold_pct,
-    ));
+    // An empty success histogram reads as zero latency, which would pass against any baseline.
+    let no_successes = current.successful_operations() == 0;
+    for (name, baseline_ns, current_ns) in [
+        ("p50", summary.p50_ns, current.p50().as_nanos() as u64),
+        ("p95", summary.p95_ns, current.p95().as_nanos() as u64),
+        ("p99", summary.p99_ns, current.p99().as_nanos() as u64),
+    ] {
+        let mut row = compare_latency_ns_row(name, baseline_ns, current_ns, threshold_pct);
+        if no_successes {
+            row.passed = false;
+            row.limit_description = "no successful iterations".to_string();
+        }
+        rows.push(row);
+    }
     rows.push(compare_throughput_row(
         summary.throughput,
         current.throughput(),

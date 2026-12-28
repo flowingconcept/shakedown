@@ -110,6 +110,21 @@ impl IterationRecorder {
         self.emit_error_rate_alert_on_upward_crossing();
     }
 
+    /// Record an open-model iteration that was aborted before it completed as a failure, with
+    /// latency from its scheduled arrival until the abort, and add a timeline row for it.
+    pub(super) fn record_aborted(&self, scheduled_at: tokio::time::Instant) {
+        let aborted_at = Instant::now();
+        let latency = scheduled_at.elapsed();
+        self.metrics
+            .record_failure_timed(aborted_at, latency, latency);
+        try_emit_load_event(
+            self.events(),
+            &self.load_name,
+            "iteration aborted before it completed",
+        );
+        self.emit_error_rate_alert_on_upward_crossing();
+    }
+
     fn emit_error_rate_alert_on_upward_crossing(&self) {
         let snapshot = LoadMetrics::new(self.metrics.clone());
         if snapshot.successful_operations() + snapshot.failed_operations() == 0 {

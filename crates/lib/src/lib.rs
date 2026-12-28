@@ -132,7 +132,8 @@
 //! alongside this repository.
 
 #![warn(missing_docs)]
-// docs.rs builds with `all` features and `--cfg docsrs` (see `Cargo.toml`): show which feature
+// docs.rs builds with the explicit feature list in `Cargo.toml` (`package.metadata.docs.rs`,
+// which excludes `no-diagnostics`) and `--cfg docsrs`: show which feature
 // enables each gated item.
 #![cfg_attr(docsrs, feature(doc_cfg))]
 // `async_trait` puts a bare `#[must_use]` on the boxed future, which Clippy also treats as must-use.

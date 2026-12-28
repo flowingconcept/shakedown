@@ -3,7 +3,9 @@
 use std::future::Future;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+
 use std::time::{Duration, Instant as StdInstant};
+use tokio::task::JoinSet;
 
 use tokio::sync::{watch, Semaphore};
 
@@ -22,13 +24,17 @@ pub(super) struct DriverContext<F> {
     pub(super) shutdown_rx: watch::Receiver<bool>,
     pub(super) paused: Arc<AtomicBool>,
     pub(super) semaphore: Arc<Semaphore>,
-    pub(super) in_flight: Arc<Mutex<Vec<tokio::task::JoinHandle<()>>>>,
+    /// Open-model iteration tasks still running. Finished tasks are reaped as new ones are
+    /// spawned, and dropping the set aborts whatever is left, so aborting the driver cannot
+    /// leave iterations running.
+    pub(super) in_flight: Arc<Mutex<JoinSet<()>>>,
 }
 
 /// Run every phase in order, stopping early on shutdown or the first scheduler error.
 ///
 /// `phase_watch_tx` announces each phase index as it starts. `recovery` is owned here so its
-/// episode clock spans phases. However the phases end, the moment they do closes the window
+/// episode clock spans phases. However the phases end, the moment the dispatched open-model iterations have been
+/// drained or aborted closes the window
 /// [`LoadMetrics::throughput`](crate::load::LoadMetrics::throughput) divides by.
 pub(super) async fn run_driver<E, F, Fut>(
     context: DriverContext<F>,
@@ -47,20 +53,62 @@ where
     outcome
 }
 
-/// Wait for open-model iterations that were already dispatched.
+/// Wait for open-model iterations that were already dispatched, for at most the profile's
+/// [`LoadProfile::virtual_user_stop_grace`](crate::load::LoadProfile::virtual_user_stop_grace).
 ///
 /// A finished profile drains that work so throughput's window covers the same completions.
-/// Shutdown and driver errors abort remaining tasks so a hung worker cannot hold `stop`.
+/// Iterations still running when the grace period expires are aborted, and so are all of them
+/// when the run ended by shutdown or a driver error, or when shutdown arrives during the drain
+/// (for example because the [`LoadHandle`](crate::load::LoadHandle) was dropped). Each aborted
+/// iteration is recorded as a failure.
 async fn drain_in_flight<F>(context: &DriverContext<F>, abort: bool) {
-    let handles = {
+    let mut tasks = {
         let mut guard = context.in_flight.lock().expect("in-flight load tasks");
         std::mem::take(&mut *guard)
     };
-    for handle in handles {
-        if abort {
-            handle.abort();
+    if tasks.is_empty() {
+        return;
+    }
+
+    let mut abort = abort;
+    if !abort {
+        let grace = context.profile.virtual_user_stop_grace();
+        let deadline = tokio::time::Instant::now() + grace;
+        let mut shutdown_rx = context.shutdown_rx.clone();
+        loop {
+            tokio::select! {
+                joined = tasks.join_next() => {
+                    if joined.is_none() {
+                        return;
+                    }
+                }
+                _ = tokio::time::sleep_until(deadline) => break,
+                _ = shutdown_rx.changed() => {
+                    if *shutdown_rx.borrow() {
+                        abort = true;
+                        break;
+                    }
+                }
+            }
         }
-        let _ = handle.await;
+    }
+
+    let still_running = tasks.len();
+    if still_running > 0 {
+        let reason = if abort {
+            "the run was stopped"
+        } else {
+            "the grace period after the profile ended expired"
+        };
+        try_emit_load_event(
+            context.recorder.events(),
+            context.recorder.load_name(),
+            format!(
+                "aborting {still_running} open-model iterations still running because {reason}"
+            ),
+        );
+        tasks.abort_all();
+        while tasks.join_next().await.is_some() {}
     }
 }
 

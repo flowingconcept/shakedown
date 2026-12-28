@@ -21,6 +21,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Free runner disk space
+        # The runner image ships large preinstalled toolchains this workflow never uses. Removing
+        # them leaves room for the ~70 `--all-features` test binaries, the 8G swap file, and every
+        # engine image, which otherwise fail with "No space left on device".
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h /
+
       - name: Add swap (linker headroom)
         # ubuntu-latest images already ship an active /swapfile; fallocate on an active swap file
         # fails with "Text file busy". Turn it off first, then grow it to 8G and turn it back on.

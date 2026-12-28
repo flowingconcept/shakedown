@@ -163,6 +163,12 @@ impl LoadHandle {
 
     /// Wait for the driver to finish all phases, then return final [`LoadMetrics`].
     ///
+    /// After an open-model profile finishes normally, the driver also waits for the open-model
+    /// iterations it already dispatched, for at most
+    /// [`LoadProfileBuilder::virtual_user_stop_grace`](super::LoadProfileBuilder::virtual_user_stop_grace)
+    /// (default 5 s). Iterations still running after that, or when the run ended by shutdown or a
+    /// driver error, are aborted and recorded as failures.
+    ///
     /// Does not short-circuit the profile: the work loop runs until each phase duration elapses.
     /// Dropping a handle without calling `stop` sends shutdown and aborts the driver if it has not
     /// stopped within a grace period (see [`Drop`]).
@@ -284,7 +290,7 @@ where
             shutdown_rx: shutdown_rx.clone(),
             paused: paused.clone(),
             semaphore: Arc::new(Semaphore::new(profile.max_workers())),
-            in_flight: Arc::new(std::sync::Mutex::new(Vec::new())),
+            in_flight: Arc::new(std::sync::Mutex::new(tokio::task::JoinSet::new())),
         },
         phase_watch_tx,
         recovery,

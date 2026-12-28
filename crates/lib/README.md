@@ -23,7 +23,7 @@ Shakedown does not replace your database drivers or message clients. It **provis
 
 | Category | Harness surface | You bring |
 |----------|-----------------|-----------|
-| **SQL** | [`PostgresBindings`](src/resources/mod.rs), [`MariaDbBindings`](src/resources/mod.rs), [`MysqlBindings`](src/resources/mod.rs), [`SqliteBindings`](src/resources/mod.rs); TimescaleDB uses Postgres-shaped [`PostgresBindings`](src/resources/mod.rs) via [`Context::timescaledb_bindings`](src/lifecycle/mod.rs) and [`TimescaledbHelpers`](src/resources/timescaledb/helpers.rs) | `tokio-postgres`, `sqlx`, `rusqlite`, … |
+| **SQL** | [`PostgresBindings`](src/resources/mod.rs), [`MariaDBBindings`](src/resources/mod.rs), [`MysqlBindings`](src/resources/mod.rs), [`SqliteBindings`](src/resources/mod.rs); TimescaleDB uses Postgres-shaped [`PostgresBindings`](src/resources/mod.rs) via [`Context::timescaledb_bindings`](src/lifecycle/mod.rs) and [`TimescaledbHelpers`](src/resources/timescaledb/helpers.rs) | `tokio-postgres`, `sqlx`, `rusqlite`, … |
 | **Message buses** | [`KafkaBindings`](src/resources/mod.rs), [`RabbitBindings`](src/resources/mod.rs), [`NatsBindings`](src/resources/mod.rs) | `rdkafka`, `lapin`, `async-nats`, … |
 | **Cache / KV** | [`RedisBindings`](src/resources/mod.rs) (Redis and Valkey share this type) | `redis` crate, … |
 | **Document / graph** | [`MongoBindings`](src/resources/mod.rs), [`Neo4jBindings`](src/resources/mod.rs), [`DuckDbBindings`](src/resources/mod.rs) | Official MongoDB driver, `neo4rs`, `duckdb`, … |
@@ -107,7 +107,7 @@ Integration tests that start containers are usually `#[ignore]`; run them with `
 | Redis / Valkey | `REDIS_URL` | — | `SHAKEDOWN_REDIS_IMAGE_TAG` / `SHAKEDOWN_VALKEY_IMAGE_TAG` |
 | MongoDB | `MONGODB_URI` | — | `SHAKEDOWN_MONGO_IMAGE_TAG` |
 | NATS | `NATS_URL` | — | `SHAKEDOWN_NATS_IMAGE_TAG` |
-| Neo4j | `NEO4J_URI` (Bolt URL) | `SHAKEDOWN_NEO4J_ACCEPT_LICENSE_AGREEMENT=yes` (Enterprise opt-in) | `SHAKEDOWN_NEO4J_IMAGE_TAG` |
+| Neo4j | `NEO4J_URI` (Bolt URL) | `NEO4J_NAMESPACE` (Community scenario namespace to stamp; not set on Enterprise) | `SHAKEDOWN_NEO4J_IMAGE_TAG` |
 | DuckDB | `DUCKDB_URL` | — | — (no image) |
 | Elasticsearch | `ELASTICSEARCH_URL` | — | `SHAKEDOWN_ELASTICSEARCH_IMAGE_TAG` |
 | OpenSearch | `OPENSEARCH_URL` | — | `SHAKEDOWN_OPENSEARCH_IMAGE_TAG` |
@@ -115,6 +115,8 @@ Integration tests that start containers are usually `#[ignore]`; run them with `
 | Weaviate | `WEAVIATE_URL` (REST) | — | `SHAKEDOWN_WEAVIATE_IMAGE_TAG` |
 | InfluxDB 2.x | `INFLUXDB_URL` | `INFLUXDB_TOKEN`, `INFLUXDB_ORG`, `INFLUXDB_BUCKET` | `SHAKEDOWN_INFLUXDB_IMAGE_TAG` |
 | TimescaleDB | `TIMESCALEDB_URL` | — | `SHAKEDOWN_TIMESCALEDB_IMAGE_TAG` |
+
+`SHAKEDOWN_NEO4J_ACCEPT_LICENSE_AGREEMENT=yes` is not injected into the service under test: the test process reads it to opt into Neo4j Enterprise (see the Neo4j section under resource engines below).
 
 ### Standalone default vs cluster topologies
 
@@ -298,8 +300,8 @@ These need a running Docker engine. They are **skipped** in a normal `cargo test
 
 | Command | Purpose |
 |---------|---------|
-| `just qa` | `fmt-check`, `check`, `clippy`, then workspace tests (uses **nextest** if installed) |
-| `just qa-full` | Same checks, then `cargo test --workspace` (no nextest) |
+| `just qa` | `fmt-check`, `check-all-features`, `clippy`, `clippy-all-features`, `clippy-diagnostics`, `doc`, workspace tests (uses **nextest** if installed), `test-load`, `test-neo4j-lib`, `msrv`, `package` |
+| `just qa-full` | Same gates, with plain `cargo test` for workspace and load tests (no nextest) |
 | `just fmt` / `just fmt-check` / `just check` / `just clippy` | See [`justfile`](../../justfile) |
 
 ## Common workflows with `just`
@@ -447,9 +449,9 @@ Use [`run_scenario`](src/lifecycle/mod.rs) with [`ScenarioKind::Faulty`](src/lif
 
 **Neo4j (`neo4j` feature, `testcontainers-modules::neo4j`, default tag `5-community`):**
 
-- **Community default:** Neo4j 5 **Community** needs no license acceptance and has a single user database, so every scenario gets the shared **`neo4j`** database. The harness stamps a scenario namespace on [`Neo4jBindings::namespace`](src/resources/mod.rs) (`shakedown_namespace`); helpers inject `$shakedown_namespace`, and teardown deletes nodes and relationships that carry that namespace. Raw Cypher from your own driver must stamp the same property. The container sets **`NEO4J_AUTH=neo4j/shakedown`** (fixed test credentials).
+- **Community default:** Neo4j 5 **Community** needs no license acceptance and has a single user database, so every scenario gets the shared **`neo4j`** database. Each provisioned resource gets its own harness namespace on [`Neo4jBindings::namespace`](src/resources/mod.rs) (`shakedown_namespace`), and teardown deletes nodes and relationships that carry that namespace. [`execute_cypher` and `query_cypher`](src/resources/neo4j/helpers.rs) bind `$shakedown_namespace` but run your query unchanged, so the query must stamp it on writes (for example `CREATE (n:Person {shakedown_namespace: $shakedown_namespace})`) and filter on it in reads. `assert_node_exists` and `assert_relationship_exists` add the namespace filter themselves. Raw Cypher from your own driver must stamp the same property. A service under test receives the namespace as **`NEO4J_NAMESPACE`** next to `NEO4J_URI` and must stamp it on the data it writes. The container sets **`NEO4J_AUTH=neo4j/shakedown`** (fixed test credentials).
 - **Enterprise (opt-in):** [`Neo4jResource::with_enterprise_license_accepted`](src/resources/neo4j/resource.rs), **`SHAKEDOWN_NEO4J_ACCEPT_LICENSE_AGREEMENT=yes`**, or `resources = [Neo4j(enterprise = true)]` switches to **`5-enterprise`** (unless you set another tag), sets **`NEO4J_ACCEPT_LICENSE_AGREEMENT=yes`** on the container, and isolates each scenario with **`CREATE DATABASE`** / **`DROP DATABASE`**. Those flags start the Enterprise container only after you already hold rights under the [Neo4j Software Agreement](https://neo4j.com/legal-terms/software-agreement/) or the [Neo4j Software Evaluation Agreement](https://neo4j.com/legal-terms/software-eval-agreement/). Shakedown never accepts those agreements for you. An Enterprise tag without the opt-in fails at provision with a hint. A Community image with the license flag set is refused.
-- **Image tag:** [`Neo4jResource::with_image_tag`](src/resources/mod.rs), or **`SHAKEDOWN_NEO4J_IMAGE_TAG`**. Use a Community tag unless you opted into Enterprise.
+- **Image tag:** [`Neo4jResource::with_image_tag`](src/resources/mod.rs), or **`SHAKEDOWN_NEO4J_IMAGE_TAG`**. Use a Community tag unless you opted into Enterprise. Shakedown recognizes an Enterprise image only when the tag contains `enterprise` (case-insensitive); every other tag, including a digest-only reference, is treated as Community.
 - [`Neo4jBindings`](src/resources/mod.rs) (`bolt_url`, `http_url`, `database`, `namespace`, …) on [`Context`](src/lifecycle/mod.rs). Use [`Context::neo4j()`](src/lifecycle/mod.rs) for [`Neo4jHelpers`](src/resources/neo4j/helpers.rs): `execute_cypher`, `query_cypher`, `assert_node_exists`, `assert_relationship_exists`. Readiness runs **`RETURN 1`** on the default **`neo4j`** database over Bolt.
 
 **NATS (`nats` feature, `testcontainers-modules::nats`, default tag `2`):**
@@ -659,7 +661,7 @@ The outbox API has **two layers**. You can use row assertions **without** any me
 
 Enable the matching Cargo feature; `outbox` alone does **not** pull in transports.
 
-**Publication errors** are transport-neutral and distinct from row errors such as `OutboxRowNotFound`. First-party verifiers return [`OutboxPublicationNotFound`](src/error/shakedown.rs) when the observation window expires without a matching message (`transport`: `"kafka"`, `"rabbitmq"`, `"nats"`, or `"redis_streams"`). [`OutboxPublicationTimeout`](src/error/shakedown.rs) is available for **custom** [`PublicationVerifier`](#implementing-publicationverifier) implementations that need a separate “time-bounded infrastructure failure” classification (first-party code does not emit it today). Both variants carry `transport`, `channel`, and `aggregate_id`; prefer matching on these variants (or [`ShakedownError`](src/error/shakedown.rs) generally) for publication failures.
+**Publication errors** are transport-neutral and distinct from row errors such as `OutboxRowNotFound`. First-party verifiers return [`OutboxError::PublicationNotFound`](src/outbox/error.rs) when the observation window expires without a matching message (`transport`: `"kafka"`, `"rabbitmq"`, `"nats"`, or `"redis_streams"`). [`OutboxError::PublicationTimeout`](src/outbox/error.rs) is available for **custom** [`PublicationVerifier`](#implementing-publicationverifier) implementations that need a separate “time-bounded infrastructure failure” classification (first-party code does not emit it today). Both variants carry `transport`, `channel`, and `aggregate_id`; prefer matching on these variants (or [`ShakedownError`](src/error/shakedown.rs) generally) for publication failures.
 
 ### Outbox storage engines (first-party)
 
@@ -789,7 +791,7 @@ Use this when your team’s bus is **not** covered by a first-party verifier (fi
 1. **Trait** — Implement [`PublicationVerifier`](src/publication/verifier.rs) for your type with an associated `Options` struct (exchange, queue URL, region, etc.).
 2. **`assert_observed`** — Take [`Context`](src/lifecycle/mod.rs), a [`PublicationObserveSpec`](src/publication/spec.rs) (`aggregate_id`, `logical_channel`, optional `timeout`), and `&Self::Options`. Poll or consume until [`message_matches_aggregate_id`](src/publication/matching.rs) succeeds or the resolved deadline is exceeded ([`DEFAULT_PUBLICATION_OBSERVE_TIMEOUT`](src/publication/spec.rs): 20s when `timeout` is `None`).
 3. **Bindings** — Read connection details from [`Context::kafka_bindings()`](src/resources/mod.rs), [`Context::rabbit_bindings()`](src/resources/mod.rs), [`Context::nats_bindings()`](src/resources/mod.rs), [`Context::redis_bindings()`](src/resources/mod.rs), or fields you attach via your own resources; keep scenario isolation consistent with how your publisher names topics, queues, subjects, or streams.
-4. **Errors** — When the resolved deadline passes without a matching message, return [`OutboxPublicationNotFound`](src/error/shakedown.rs) with `transport` set to a stable label (e.g. `"sqs"`), matching first-party verifiers. Optionally return [`OutboxPublicationTimeout`](src/error/shakedown.rs) if your verifier distinguishes an infrastructure/connectivity time limit from “no matching publication observed.”
+4. **Errors** — When the resolved deadline passes without a matching message, return [`OutboxError::PublicationNotFound`](src/outbox/error.rs) with `transport` set to a stable label (e.g. `"sqs"`), matching first-party verifiers. Optionally return [`OutboxError::PublicationTimeout`](src/outbox/error.rs) if your verifier distinguishes an infrastructure/connectivity time limit from “no matching publication observed.”
 
 To use your verifier from tests, call `PublicationVerifier::assert_observed(&your_verifier, &ctx, &spec, &options)` (or wrap it in a small helper on `Outbox` in your codebase).
 

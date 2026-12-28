@@ -2,6 +2,7 @@
 
 use std::future::Future;
 use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, Instant as StdInstant};
 
 use tokio::sync::OwnedSemaphorePermit;
@@ -11,7 +12,7 @@ use crate::load::{LoadError, Rate, SaturationPolicy};
 
 use super::driver::{wait_if_paused, DriverContext};
 use super::events::try_emit_load_event;
-use super::iteration::IterationOrigin;
+use super::iteration::{IterationOrigin, IterationRecorder};
 use super::recovery::{RecoveryBudget, RecoveryWatch};
 
 /// Start `rate` arrivals per second for `duration`, honoring pause, shutdown, and the recovery
@@ -208,15 +209,34 @@ fn spawn_work_unit<E, F, Fut>(
 {
     let work = context.work.clone();
     let recorder = context.recorder.clone();
-    let handle = tokio::spawn(async move {
+    let mut tasks = context.in_flight.lock().expect("in-flight load tasks");
+    while tasks.try_join_next().is_some() {}
+    tasks.spawn(async move {
         let _permit = permit;
+        let mut abort_record = RecordAbortAsFailure {
+            recorder: recorder.clone(),
+            scheduled_at,
+            recorded: false,
+        };
         recorder
             .run(work.as_ref(), IterationOrigin::Arrival, Some(scheduled_at))
             .await;
+        abort_record.recorded = true;
     });
-    context
-        .in_flight
-        .lock()
-        .expect("in-flight load tasks")
-        .push(handle);
+}
+
+/// Records an open-model iteration as a failure if its task is dropped before the iteration was
+/// recorded, which is what happens when the driver aborts it.
+struct RecordAbortAsFailure {
+    recorder: Arc<IterationRecorder>,
+    scheduled_at: Instant,
+    recorded: bool,
+}
+
+impl Drop for RecordAbortAsFailure {
+    fn drop(&mut self) {
+        if !self.recorded {
+            self.recorder.record_aborted(self.scheduled_at);
+        }
+    }
 }

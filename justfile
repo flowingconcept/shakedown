@@ -62,8 +62,12 @@ test-neo4j-lib:
 
 qa: fmt-check check-all-features clippy clippy-all-features clippy-diagnostics doc test test-load test-neo4j-lib msrv package
 
-qa-full: fmt-check check clippy
-  cargo test --workspace
+# Same gates as `qa`, with plain `cargo test` instead of nextest.
+qa-full: fmt-check check-all-features clippy clippy-all-features clippy-diagnostics doc test-workspace test-load-cargo test-neo4j-lib msrv package
+
+# Load feature tests with plain `cargo test` (no nextest), for `qa-full`.
+test-load-cargo:
+  cargo test -p shakedown-rs --features load
 
 # ----------------------------
 # Workspace test runs (all crates: lib, macros)

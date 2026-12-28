@@ -271,12 +271,23 @@ impl<'a> LoadMetricsAssertBuilder<'a> {
     }
 
     /// Ratio p99/p50 must be at most `max_ratio` (requires p50 > 0 when p99 > 0).
+    ///
+    /// Fails when the success histogram for this window is empty.
     pub fn tail_ratio_under(&self, max_ratio: f64) -> Result<&Self, ShakedownError> {
         let p50 = self.metrics.p50();
         let p99 = self.metrics.p99();
         let ratio = tail_ratio(p50, p99);
         let measured_s = format!("{ratio:.3}");
         let threshold_s = format!("{max_ratio:.3}");
+        // With no successful iterations both percentiles read as zero, and the ratio would pass.
+        if self.metrics.successful_operations() == 0 {
+            return self.check(
+                "tail_ratio (p99/p50)",
+                "no successful iterations".to_string(),
+                format!("<= {threshold_s}"),
+                false,
+            );
+        }
         let ok = ratio <= max_ratio && ratio.is_finite();
         self.check(
             "tail_ratio (p99/p50)",

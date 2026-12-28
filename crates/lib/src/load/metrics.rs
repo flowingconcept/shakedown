@@ -102,7 +102,7 @@ pub struct LoadMetricsAccumulator {
     /// Latency of **successful** iterations over the whole run — global percentiles.
     ///
     /// Open-model latency runs from the scheduled arrival to completion, so it includes time an
-    /// arrival waited for a worker (no coordinated omission). Failures are kept apart in
+    /// arrival waited for a worker (no coordinated omission for recorded iterations; dropped arrivals under the default `SaturationPolicy::Drop` are not sampled). Failures are kept apart in
     /// `failure_latency_ns` so fast errors cannot pull success percentiles down.
     global_latency_ns: Mutex<Histogram<u64>>,
     /// Latency of failed iterations over the whole run.
@@ -113,7 +113,7 @@ pub struct LoadMetricsAccumulator {
     max_latency_ns: AtomicU64,
     buckets: RwLock<Vec<TimeBucket>>,
     burst: Mutex<BurstState>,
-    /// Wall time the driver finished scheduling the profile (`None` while the run is active).
+    /// Wall time the driver finished the profile and drained or aborted dispatched open-model iterations (`None` while the run is active).
     run_end: Mutex<Option<Instant>>,
     /// Set when a load run starts from [`super::handle::start_load`](super::handle::start_load).
     load_profile_summary: Mutex<Option<String>>,
@@ -225,7 +225,8 @@ impl LoadMetricsAccumulator {
         *guard = Some(instant);
     }
 
-    /// Mark the moment the driver stopped scheduling work; ends the window used by
+    /// Mark the moment the driver finished the profile and drained or aborted the open-model
+    /// iterations already dispatched; ends the window used by
     /// [`LoadMetrics::throughput`].
     pub(crate) fn set_run_end(&self, instant: Instant) {
         let mut guard = self.run_end.lock().expect("run_end");
@@ -759,7 +760,8 @@ impl LoadMetrics {
     /// Completed iterations (success + failure) per second of the run's window.
     ///
     /// The window starts when the load run starts (or when warmup ended, if the profile has a
-    /// warmup phase) and ends when the driver finished scheduling the profile. While the run is
+    /// warmup phase) and ends when the driver finished the profile and drained or aborted the open-model
+    /// iterations already dispatched. While the run is
     /// still active it ends now. Reading the value long after the run stopped therefore no longer
     /// dilutes it with idle time.
     pub fn throughput(&self) -> f64 {
@@ -816,7 +818,7 @@ impl LoadMetrics {
     /// A non-finite quantile reads as the histogram maximum.
     ///
     /// Covers successful iterations only. Open-model latency is measured from each arrival's
-    /// scheduled time, so time spent waiting for a free worker counts (no coordinated omission).
+    /// scheduled time, so time spent waiting for a free worker counts (no coordinated omission for recorded iterations; dropped arrivals under the default `SaturationPolicy::Drop` are not sampled).
     /// See [`Self::service_time_quantile`] for work time alone and
     /// [`Self::failure_latency_quantile`] for failed iterations.
     pub fn quantile(&self, quantile: f64) -> Duration {

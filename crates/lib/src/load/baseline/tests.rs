@@ -310,3 +310,50 @@ fn comparison_refuses_a_schema_one_baseline() {
     assert!(!result.passed);
     assert_eq!(result.metrics[0].name, "schema_version");
 }
+
+#[test]
+fn comparison_fails_latency_rows_when_no_iteration_succeeded() {
+    // Given a baseline with nonzero latency and a current run whose iterations all failed
+    let baseline_summary = ReportMetrics {
+        total_iterations: 50,
+        successful_operations: 50,
+        failed_operations: 0,
+        dropped_iterations: 0,
+        error_rate: 0.0,
+        throughput: 0.0,
+        latency_definition: "successful iterations only; open-model latency from scheduled arrival"
+            .to_string(),
+        p50_ns: Duration::from_millis(2).as_nanos() as u64,
+        p90_ns: Duration::from_millis(3).as_nanos() as u64,
+        p95_ns: Duration::from_millis(4).as_nanos() as u64,
+        p99_ns: Duration::from_millis(5).as_nanos() as u64,
+        p999_ns: Duration::from_millis(5).as_nanos() as u64,
+        min_latency_ns: 1,
+        max_latency_ns: Duration::from_millis(6).as_nanos() as u64,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
+    };
+    let baseline = synthetic_baseline(baseline_summary, "steady");
+    let epoch = std::time::Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    for index in 0..10u64 {
+        accumulator.record_failure(
+            epoch + Duration::from_millis(index),
+            Duration::from_millis(1),
+        );
+    }
+    let current = LoadMetrics::new(accumulator);
+    // When we compare at a generous tolerance
+    let result = compare_load_metrics_to_baseline(&current, &baseline, &Tolerance::percent(10.0));
+    // Then every latency row fails instead of passing on the zero of an empty histogram
+    for name in ["p50", "p95", "p99"] {
+        let row = result
+            .metrics
+            .iter()
+            .find(|row| row.name == name)
+            .expect("latency row");
+        assert!(!row.passed, "{name} passed with no successful iterations");
+        assert_eq!(row.limit_description, "no successful iterations");
+    }
+    assert!(!result.passed);
+}

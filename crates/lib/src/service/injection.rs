@@ -262,6 +262,10 @@ fn inject_conventions(
     if let Some(bindings) = context.neo4j_bindings() {
         let key = overrides.neo4j.as_deref().unwrap_or("NEO4J_URI");
         environment.insert(key.to_string(), bindings.bolt_url.clone());
+        // Community isolation is a namespace the service must stamp on the graph data it writes.
+        if !bindings.namespace.is_empty() {
+            environment.insert("NEO4J_NAMESPACE".to_string(), bindings.namespace.clone());
+        }
     }
 
     #[cfg(feature = "duckdb")]
