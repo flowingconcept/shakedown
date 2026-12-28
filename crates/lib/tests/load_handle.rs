@@ -826,47 +826,6 @@ async fn open_model_latency_includes_wait_for_a_worker() {
     .expect("run_scenario");
 }
 
-/// A closed-model user stuck in its iteration is aborted after the configured grace, not 5 s.
-#[tokio::test]
-async fn closed_model_virtual_user_stop_grace_is_configurable() {
-    let mut context = Context::new();
-    let mut event_log = EventLog::new();
-
-    run_scenario(
-        &mut context,
-        "load-closed-model-stop-grace",
-        |scenario_context| {
-            Box::pin(async move {
-                let profile = LoadProfile::open_model()
-                    .phase(LoadPhase::constant_vus(Duration::from_millis(100), 2))
-                    .virtual_user_stop_grace(Duration::from_millis(100))
-                    .build()
-                    .expect("profile");
-
-                let started = std::time::Instant::now();
-                let handle = scenario_context
-                    .start_load("stuck", profile, || async {
-                        tokio::time::sleep(Duration::from_secs(60)).await;
-                        Ok::<(), &str>(())
-                    })
-                    .await
-                    .expect("start_load");
-
-                let metrics = handle.stop().await.expect("stop");
-                let elapsed = started.elapsed();
-                assert!(
-                    elapsed < Duration::from_secs(2),
-                    "stuck users should be aborted `100 ms after the phase, took {elapsed:?}"
-                );
-                assert_eq!(metrics.successful_operations(), 0);
-            })
-        },
-        &mut event_log,
-    )
-    .await
-    .expect("run_scenario");
-}
-
 #[tokio::test]
 async fn throughput_stays_put_after_stop() {
     let mut context = Context::new();

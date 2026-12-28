@@ -22,8 +22,7 @@ use super::virtual_user::run_virtual_user;
 /// Run `count` virtual users for `duration`.
 ///
 /// Returns when every user has stopped. A user mid-iteration when the phase ends is given
-/// the profile's [`LoadProfile::virtual_user_stop_grace`](crate::load::LoadProfile::virtual_user_stop_grace)
-/// (default 5 s) to finish, then aborted (its iteration is not recorded), so work
+/// the 5 s stop grace window to finish, then aborted (its iteration is not recorded), so work
 /// that never completes cannot hold the phase open. Fails with [`LoadError::RecoveryTimeout`] if
 /// the recovery budget ran out, or [`LoadError::DriverFailed`] if a user task panicked; in both
 /// cases the remaining users are asked to stop and, after the same grace, aborted.

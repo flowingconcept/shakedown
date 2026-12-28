@@ -135,9 +135,28 @@ fn license_env_opts_in_like_the_builder() {
 #[test]
 fn community_cleanup_covers_relationships_then_nodes_for_exact_and_isolated_namespaces() {
     // Given the Community teardown statements
-    let [relationships, nodes] = super::resource::community_namespace_cleanup_cypher();
+    let [helper_nodes, relationships, nodes] =
+        super::resource::community_namespace_cleanup_cypher();
     // When we inspect the teardown statements
-    // Then relationships are deleted first, by their own namespace property, in a bounded batch
+    // Then helper-created nodes are deleted first through the harness label, in a bounded batch
+    assert!(
+        helper_nodes.starts_with("MATCH (n:ShakedownGraph)"),
+        "{helper_nodes}"
+    );
+    assert!(
+        helper_nodes.contains("n.`shakedown_namespace` = $ns"),
+        "{helper_nodes}"
+    );
+    assert!(
+        helper_nodes.contains("n.`shakedown_namespace` STARTS WITH $isolated_prefix"),
+        "{helper_nodes}"
+    );
+    assert!(helper_nodes.contains("LIMIT $batch"), "{helper_nodes}");
+    assert!(
+        helper_nodes.contains("DETACH DELETE n RETURN count(*) AS deleted"),
+        "{helper_nodes}"
+    );
+    // And remaining relationships are deleted next, by their own namespace property, in a bounded batch
     assert!(
         relationships.starts_with("MATCH ()-[r]->()"),
         "{relationships}"

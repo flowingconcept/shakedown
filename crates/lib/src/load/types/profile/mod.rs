@@ -252,7 +252,7 @@ impl LoadProfile {
 
     /// How long closed-model virtual users may finish an in-flight iteration after being told to
     /// stop before their tasks are aborted (default 5 s).
-    pub fn virtual_user_stop_grace(&self) -> Duration {
+    pub(crate) fn virtual_user_stop_grace(&self) -> Duration {
         self.virtual_user_stop_grace
     }
 }
@@ -273,7 +273,7 @@ impl LoadProfileBuilder {
     const DEFAULT_WORKERS: usize = 1;
     const DEFAULT_MAX_WORKERS: usize = 1;
     /// Default for [`Self::virtual_user_stop_grace`].
-    pub const DEFAULT_VIRTUAL_USER_STOP_GRACE: Duration = Duration::from_secs(5);
+    pub(crate) const DEFAULT_VIRTUAL_USER_STOP_GRACE: Duration = Duration::from_secs(5);
 
     /// Append a phase (unnamed unless you pass [`Phase::named`] / [`NamedPhase`]).
     pub fn phase(mut self, phase: impl Into<NamedPhase>) -> Self {
@@ -323,7 +323,8 @@ impl LoadProfileBuilder {
     ///
     /// The clock starts when the phase duration elapses, shutdown arrives, the recovery budget runs
     /// out, or a user panics, whichever comes first. `Duration::ZERO` aborts immediately.
-    pub fn virtual_user_stop_grace(mut self, grace: Duration) -> Self {
+    #[cfg(test)]
+    pub(crate) fn virtual_user_stop_grace(mut self, grace: Duration) -> Self {
         self.virtual_user_stop_grace = grace;
         self
     }

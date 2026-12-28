@@ -53,8 +53,8 @@ where
     outcome
 }
 
-/// Wait for open-model iterations that were already dispatched, for at most the profile's
-/// [`LoadProfile::virtual_user_stop_grace`](crate::load::LoadProfile::virtual_user_stop_grace).
+/// Wait for open-model iterations that were already dispatched, for at most the 5 s stop grace
+/// window.
 ///
 /// A finished profile drains that work so throughput's window covers the same completions.
 /// Iterations still running when the grace period expires are aborted, and so are all of them

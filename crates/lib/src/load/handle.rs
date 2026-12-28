@@ -14,6 +14,9 @@ mod pause;
 mod recovery;
 mod virtual_user;
 
+#[cfg(test)]
+mod tests;
+
 use std::future::Future;
 use std::io::IsTerminal;
 use std::sync::Arc;
@@ -162,9 +165,8 @@ impl LoadHandle {
     /// Wait for the driver to finish all phases, then return final [`LoadMetrics`].
     ///
     /// After an open-model profile finishes normally, the driver also waits for the open-model
-    /// iterations it already dispatched, for at most
-    /// [`LoadProfileBuilder::virtual_user_stop_grace`](super::LoadProfileBuilder::virtual_user_stop_grace)
-    /// (default 5 s). Iterations still running after that, or when the run ended by shutdown or a
+    /// iterations it already dispatched, for at most the 5 s stop grace window. Iterations still
+    /// running after that, or when the run ended by shutdown or a
     /// driver error, are aborted and recorded as failures.
     ///
     /// Does not short-circuit the profile: the work loop runs until each phase duration elapses.
@@ -204,9 +206,8 @@ impl LoadHandle {
 }
 
 impl Drop for LoadHandle {
-    /// Ask the driver to shut down, then abort it if it is still running after the profile's
-    /// [`LoadProfile::virtual_user_stop_grace`](super::LoadProfile::virtual_user_stop_grace)
-    /// (immediately when there is no Tokio runtime to wait on).
+    /// Ask the driver to shut down, then abort it if it is still running after the 5 s stop
+    /// grace window (immediately when there is no Tokio runtime to wait on).
     fn drop(&mut self) {
         let _ = self.shutdown_tx.send(true);
         let Some(mut driver) = self.join_handle.take() else {

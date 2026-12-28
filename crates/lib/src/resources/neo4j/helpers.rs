@@ -197,8 +197,9 @@ impl<'ctx> Neo4jHelpers<'ctx> {
     /// Create a node with `label` and `properties`, stamping the Community namespace.
     ///
     /// On Community, the node receives the `ShakedownGraph` label and `shakedown_namespace` from
-    /// this binding so teardown can delete it through the namespace index. On Enterprise the
-    /// scenario database is the isolation boundary.
+    /// this binding. Teardown deletes `ShakedownGraph` nodes first through the namespace index,
+    /// then sweeps any remaining stamped relationships and nodes written without the helper
+    /// label. On Enterprise the scenario database is the isolation boundary.
     pub async fn create_node(
         &self,
         label: &str,

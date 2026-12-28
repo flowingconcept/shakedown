@@ -243,18 +243,27 @@ pub(crate) fn community_namespace_in_cleanup_scope(stamped: &str, namespace: &st
 /// How many Community graph entities one teardown transaction deletes.
 pub(crate) const COMMUNITY_CLEANUP_BATCH: i64 = 1_000;
 
-/// Community teardown statements, in execution order: relationships first, then nodes.
+/// Community teardown statements, in execution order: `ShakedownGraph` nodes first, then any
+/// remaining relationships, then any remaining nodes.
 ///
-/// Both match the exact scenario namespace and every deepened sub-namespace. Relationships are
-/// deleted by their own `shakedown_namespace` property, so a stamped relationship survives
-/// neither when its endpoint nodes are unstamped nor when it belongs to an isolated sub-context.
+/// All three match the exact scenario namespace and every deepened sub-namespace. The first
+/// statement matches `(n:ShakedownGraph)`, so it deletes the nodes written by the helpers,
+/// together with every relationship incident to them, in batches through the
+/// `shakedown_community_namespace` index. The two unfiltered sweeps afterwards remove stamped
+/// relationships and nodes written without the helper label, such as raw-Cypher or
+/// service-written data. Relationships are deleted by their own `shakedown_namespace` property,
+/// so a stamped relationship survives neither when its endpoint nodes are unstamped nor when it
+/// belongs to an isolated sub-context.
 /// Each statement deletes at most `$batch` entities and returns `deleted`, so teardown can
 /// repeat until the namespace is empty without one transaction holding the whole graph.
 /// Parameters: `$ns` (exact namespace), `$isolated_prefix`
 /// ([`community_isolated_namespace_prefix`]), and `$batch` ([`COMMUNITY_CLEANUP_BATCH`]).
-pub(crate) fn community_namespace_cleanup_cypher() -> [String; 2] {
+pub(crate) fn community_namespace_cleanup_cypher() -> [String; 3] {
     let prop = NEO4J_NAMESPACE_PROPERTY;
     [
+        format!(
+            "MATCH (n:ShakedownGraph) WHERE n.`{prop}` = $ns OR n.`{prop}` STARTS WITH $isolated_prefix WITH n LIMIT $batch DETACH DELETE n RETURN count(*) AS deleted"
+        ),
         format!(
             "MATCH ()-[r]->() WHERE r.`{prop}` = $ns OR r.`{prop}` STARTS WITH $isolated_prefix WITH r LIMIT $batch DELETE r RETURN count(*) AS deleted"
         ),
