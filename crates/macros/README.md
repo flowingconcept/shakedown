@@ -1,6 +1,6 @@
 # Shakedown Macros
 
-Procedural attribute macros for Shakedown. They expand to `#[::tokio::test]` wrappers that call [`run_scenario`](https://github.com/sebastianconcept/shakedown/blob/master/crates/lib/src/lifecycle/mod.rs) on the `shakedown` crate, so you get the same lifecycle as manual harness code without writing the boilerplate. That function lives in package `shakedown-rs` (library crate `shakedown`), not in this crate.
+Procedural attribute macros for Shakedown. They expand to `#[::tokio::test]` wrappers that call [`run_scenario`](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/src/lifecycle/mod.rs) on the `shakedown` crate, so you get the same lifecycle as manual harness code without writing the boilerplate. That function lives in package `shakedown-rs` (library crate `shakedown`), not in this crate.
 
 ## Quick start
 
@@ -30,7 +30,7 @@ async fn order_created_event(ctx: &mut Context) {
 }
 ```
 
-The macro expands to an outer `#[::tokio::test]` async function that calls [`run_scenario`](https://github.com/sebastianconcept/shakedown/blob/master/crates/lib/src/lifecycle/mod.rs):
+The macro expands to an outer `#[::tokio::test]` async function that calls [`run_scenario`](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/src/lifecycle/mod.rs):
 
 - Creates `Context::new()` and `EventLog::new()`
 - Registers builtin resources when given `resources = [...]`
@@ -52,7 +52,7 @@ async fn fault_injected_scenario(ctx: &mut Context) {
 
 The generated code calls `ctx.set_scenario_kind(ScenarioKind::Faulty)` before running the scenario.
 
-**`fault_profile = "..."`:** expanded to `ctx.set_fault_profile("...")` immediately after `set_scenario_kind(Faulty)` (before `run_scenario`). Use it to tag a scenario for harness presets or your own assertions via [`Context::fault_profile`](https://github.com/sebastianconcept/shakedown/blob/master/crates/lib/src/lifecycle/mod.rs).
+**`fault_profile = "..."`:** expanded to `ctx.set_fault_profile("...")` immediately after `set_scenario_kind(Faulty)` (before `run_scenario`). Use it to tag a scenario for harness presets or your own assertions via [`Context::fault_profile`](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/src/lifecycle/mod.rs).
 
 **Other `key = <expr>` pairs:** reserved for future macro wiring (same parse shape as today). They are accepted and **ignored** so call sites stay forward-compatible. Toxic specs and fault control during the test remain on [`Context`] / `FaultHandle` APIs.
 

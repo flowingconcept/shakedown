@@ -47,7 +47,7 @@
 //! The [`#[shakedown::test]`](crate::test) attribute registers resources and runs your scenario
 //! on the Tokio test runtime. The example below uses [`BuiltinResource::Fake`]
 //! so it compiles with default features (no Docker). For in-memory SQL with no container runtime,
-//! enable the `sqlite` feature and `resources = [Sqlite]`. See [`README.md`](https://github.com/sebastianconcept/shakedown/blob/master/crates/lib/README.md).
+//! enable the `sqlite` feature and `resources = [Sqlite]`. See [`README.md`](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/README.md).
 //!
 //! For full manual control, call [`run_scenario`] with a [`Context`], a scenario id, an async
 //! closure, and an [`EventLog`].
@@ -58,7 +58,7 @@
 //! `#[ignore]` in CI unless the job passes `--include-ignored` (Cargo) or `--run-ignored all`
 //! (nextest). **`diagnostics`** is pulled in with Docker-backed resource features unless you set
 //! **`no-diagnostics`**. The six-category **bindings-as-bridge** table, CI split, and parallelism
-//! guidance are in [`README.md`](https://github.com/sebastianconcept/shakedown/blob/master/crates/lib/README.md).
+//! guidance are in [`README.md`](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/README.md).
 //!
 //! ```rust
 //! use shakedown::Context;
@@ -82,7 +82,7 @@
 //! `sqlx` (pools + [`sqlx::migrate::Migrator`] integration with `postgres` / `sqlite`),
 //! `fault-injection`, `load`, `services`, `cluster`, and engine-specific cluster flags such as
 //! `kafka-cluster` or `postgres-cluster`. The full matrix, CI guidance, and operator workflows
-//! are documented in [`README.md`](https://github.com/sebastianconcept/shakedown/blob/master/crates/lib/README.md).
+//! are documented in [`README.md`](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/README.md).
 //!
 //! ## What this crate provides
 //!
@@ -128,7 +128,7 @@
 //!
 //! ## See also
 //!
-//! The workspace [`docs/README.md`](https://github.com/sebastianconcept/shakedown/blob/master/docs/README.md) points maintainers at notes kept
+//! The workspace [`docs/README.md`](https://github.com/flowingconcept/shakedown/blob/master/docs/README.md) points maintainers at notes kept
 //! alongside this repository.
 
 #![warn(missing_docs)]

@@ -1,6 +1,6 @@
 # Shakedown
 
-[![CI](https://github.com/sebastianconcept/shakedown/actions/workflows/ci.yml/badge.svg)](https://github.com/sebastianconcept/shakedown/actions)
+[![CI](https://github.com/flowingconcept/shakedown/actions/workflows/ci.yml/badge.svg)](https://github.com/flowingconcept/shakedown/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 **Not published.** `shakedown-rs` 0.1.0 and `shakedown-macros` 0.1.0 are not on crates.io. This tree does not publish them.
