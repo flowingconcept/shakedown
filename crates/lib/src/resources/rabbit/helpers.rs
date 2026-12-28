@@ -19,6 +19,63 @@ use crate::helper_prelude::{map_backend_error, ConsumedMessage, DEFAULT_HELPER_C
 use crate::lifecycle::{Context, DEFAULT_RESOURCE_BINDING_NAME};
 use crate::resources::RabbitBindings;
 
+fn candidate_amqp_uris(bindings: &RabbitBindings) -> Vec<String> {
+    let url = bindings.connection_url.as_str();
+    if let Some(scheme_idx) = url.find("://") {
+        let after_scheme = scheme_idx + 3;
+        let path_start = url[after_scheme..]
+            .find('/')
+            .map(|offset| after_scheme + offset)
+            .unwrap_or(url.len());
+        let authority = &url[after_scheme..path_start];
+        let (cred_prefix, hosts_part) = match authority.rfind('@') {
+            Some(at_idx) => (&authority[..=at_idx], &authority[at_idx + 1..]),
+            None => ("", authority),
+        };
+        if hosts_part.contains(',') {
+            let scheme_prefix = &url[..after_scheme];
+            let suffix = &url[path_start..];
+            let uris: Vec<String> = hosts_part
+                .split(',')
+                .map(str::trim)
+                .filter(|host| !host.is_empty())
+                .map(|host| format!("{scheme_prefix}{cred_prefix}{host}{suffix}"))
+                .collect();
+            if !uris.is_empty() {
+                return uris;
+            }
+        }
+    }
+    vec![bindings.amqp_uri.clone()]
+}
+
+async fn connect_amqp(bindings: &RabbitBindings) -> Result<Connection, ShakedownError> {
+    const PER_NODE_TIMEOUT: Duration = Duration::from_secs(5);
+    let mut last_error: Option<ShakedownError> = None;
+    for uri in candidate_amqp_uris(bindings) {
+        match tokio::time::timeout(
+            PER_NODE_TIMEOUT,
+            Connection::connect(uri.as_str(), ConnectionProperties::default()),
+        )
+        .await
+        {
+            Ok(Ok(connection)) => return Ok(connection),
+            Ok(Err(error)) => last_error = Some(map_backend_error(error)),
+            Err(_) => {
+                last_error = Some(map_backend_error(std::io::Error::new(
+                    std::io::ErrorKind::TimedOut,
+                    format!(
+                        "AMQP connect to {uri} timed out after {}s",
+                        PER_NODE_TIMEOUT.as_secs()
+                    ),
+                )));
+            }
+        }
+    }
+    Err(last_error
+        .unwrap_or_else(|| map_backend_error(std::io::Error::other("no AMQP URIs available"))))
+}
+
 /// Facade for RabbitMQ publish helpers bound to [`Context`].
 pub struct RabbitHelpers<'ctx> {
     context: &'ctx Context,
@@ -64,12 +121,7 @@ impl<'ctx> RabbitHelpers<'ctx> {
         let exchange_name = rabbit_bindings.namespaced_name(exchange);
         let payload_bytes = payload.into();
 
-        let connection = Connection::connect(
-            rabbit_bindings.amqp_uri.as_str(),
-            ConnectionProperties::default(),
-        )
-        .await
-        .map_err(map_backend_error)?;
+        let connection = connect_amqp(rabbit_bindings).await?;
         let channel = connection
             .create_channel()
             .await
@@ -122,12 +174,7 @@ impl<'ctx> RabbitHelpers<'ctx> {
         let exchange_name = rabbit_bindings.namespaced_name(exchange);
         let queue_name = rabbit_bindings.namespaced_name(queue);
 
-        let connection = Connection::connect(
-            rabbit_bindings.amqp_uri.as_str(),
-            ConnectionProperties::default(),
-        )
-        .await
-        .map_err(map_backend_error)?;
+        let connection = connect_amqp(rabbit_bindings).await?;
         let channel = connection
             .create_channel()
             .await
@@ -199,12 +246,7 @@ impl<'ctx> RabbitHelpers<'ctx> {
         let started_at = Instant::now();
         let deadline = started_at + limit;
 
-        let connection = Connection::connect(
-            rabbit_bindings.amqp_uri.as_str(),
-            ConnectionProperties::default(),
-        )
-        .await
-        .map_err(map_backend_error)?;
+        let connection = connect_amqp(rabbit_bindings).await?;
         let channel = connection
             .create_channel()
             .await
@@ -324,12 +366,7 @@ impl<'ctx> RabbitHelpers<'ctx> {
         let consumer_tag = format!("shakedown-paa-{}", self.context.scenario_id().as_str());
 
         // Step 1: Declare topology (exchange + queue + binding).
-        let connection = Connection::connect(
-            rabbit_bindings.amqp_uri.as_str(),
-            ConnectionProperties::default(),
-        )
-        .await
-        .map_err(map_backend_error)?;
+        let connection = connect_amqp(rabbit_bindings).await?;
         let channel = connection
             .create_channel()
             .await

@@ -263,37 +263,39 @@ impl Resource for RabbitResource {
             .ok_or_else(|| InfrastructureError::NotProvisioned("rabbitmq".into()))?;
 
         const ATTEMPTS: u32 = 30;
-        for attempt in 0..ATTEMPTS {
-            match Connection::connect(uri, ConnectionProperties::default()).await {
-                Ok(conn) => match conn.create_channel().await {
-                    Ok(_) => {
-                        let _ = conn.close(200, ShortString::from("shakedown_ready")).await;
-                        return Ok(());
-                    }
-                    Err(error) if attempt + 1 == ATTEMPTS => {
-                        return Err(InfrastructureError::Readiness {
-                            resource: "rabbitmq".into(),
-                            source: Box::new(std::io::Error::other(error.to_string())),
-                        });
-                    }
-                    Err(_) => {}
-                },
-                Err(error) if attempt + 1 == ATTEMPTS => {
-                    return Err(InfrastructureError::Readiness {
-                        resource: "rabbitmq".into(),
-                        source: Box::new(std::io::Error::other(error.to_string())),
-                    });
+        const PER_ATTEMPT_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+        let mut last_error = String::from("RabbitMQ AMQP connection did not succeed in time");
+        for _ in 0..ATTEMPTS {
+            let probe = async {
+                let conn = Connection::connect(uri, ConnectionProperties::default())
+                    .await
+                    .map_err(|error| error.to_string())?;
+                conn.create_channel()
+                    .await
+                    .map_err(|error| error.to_string())?;
+                let _ = tokio::time::timeout(
+                    std::time::Duration::from_secs(2),
+                    conn.close(200, ShortString::from("shakedown_ready")),
+                )
+                .await;
+                Ok::<(), String>(())
+            };
+            match tokio::time::timeout(PER_ATTEMPT_TIMEOUT, probe).await {
+                Ok(Ok(())) => return Ok(()),
+                Ok(Err(error)) => last_error = error,
+                Err(_) => {
+                    last_error = format!(
+                        "RabbitMQ AMQP probe timed out after {}s",
+                        PER_ATTEMPT_TIMEOUT.as_secs()
+                    );
                 }
-                Err(_) => {}
             }
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         }
 
         Err(InfrastructureError::Readiness {
             resource: "rabbitmq".into(),
-            source: Box::new(std::io::Error::other(
-                "RabbitMQ AMQP connection did not succeed in time",
-            )),
+            source: Box::new(std::io::Error::other(last_error)),
         })
     }
 
