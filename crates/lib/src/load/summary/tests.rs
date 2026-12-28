@@ -36,6 +36,9 @@ fn render_summary_contains_expected_fields() {
     assert!(text.contains("p50"));
     assert!(text.contains("p95"));
     assert!(text.contains("p99"));
+    assert!(text.contains("successful iterations only"));
+    assert!(text.contains("service p99"));
+    assert!(text.contains("failure p99"));
     assert!(text.contains("min"));
     assert!(text.contains("max"));
     assert!(text.contains("Load Summary"));

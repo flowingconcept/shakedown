@@ -34,7 +34,7 @@ pub(crate) const DEFAULT_POSTGRES_CLUSTER_IMAGE_TAG: &str = "16";
 const POSTGRES_PORT: u16 = 5432;
 const PRIMARY_HOSTNAME: &str = "pg-primary";
 const REPLICA_HOSTNAME: &str = "pg-replica";
-const PROVISION_TIMEOUT: Duration = Duration::from_secs(120);
+const PROVISION_TIMEOUT: Duration = Duration::from_secs(240);
 const REPLICATION_USER: &str = "replicator";
 const REPLICATION_PASSWORD: &str = "replicator";
 
@@ -206,7 +206,7 @@ impl Default for PostgresReplicaSetResource {
 }
 
 impl PostgresReplicaSetResource {
-    /// New resource with default image tag [`DEFAULT_POSTGRES_CLUSTER_IMAGE_TAG`].
+    /// New resource with default image tag `DEFAULT_POSTGRES_CLUSTER_IMAGE_TAG`.
     pub fn new() -> Self {
         Self {
             image_tag: Some(DEFAULT_POSTGRES_CLUSTER_IMAGE_TAG.to_string()),

@@ -5,14 +5,27 @@
 //! resource provisioning, and failure timeline for load scenarios so you do not need a separate
 //! tool or separate infrastructure setup.
 //!
-//! Build a [`types::LoadProfile`] with [`types::LoadProfile::open_model`], register it
-//! via [`crate::lifecycle::Context::start_load`] to receive a [`handle::LoadHandle`], then drive
+//! Build a [`LoadProfile`] with [`open_model`](LoadProfile::open_model), register it
+//! via [`crate::lifecycle::Context::start_load`] to receive a [`LoadHandle`], then drive
 //! requests inside the load body. After the run, chain [`LoadMetricsAssertBuilder`] calls to
 //! express SLO budgets (p99 latency, error rate, throughput). Persist baselines with
 //! [`LoadBaseline`] for CI regression gating across PRs.
 //!
-//! [`types::Phase::warmup`] runs open-model traffic before steady-state phases and automatically
+//! [`Phase::warmup`](crate::LoadPhase::warmup) runs open-model traffic before steady-state phases and automatically
 //! excludes cold-start latency from steady-state statistics.
+//!
+//! # What the latency numbers mean
+//!
+//! - **Successful iterations only.** [`LoadMetrics::p50`] … [`LoadMetrics::p999`],
+//!   [`LoadMetrics::quantile`], min/max and the report histogram ignore failed iterations, so a
+//!   burst of fast errors cannot make latency look better. Failures have
+//!   [`LoadMetrics::failure_latency_quantile`]; the error rate is still counted on every completion.
+//! - **Open model: from the scheduled arrival.** Latency runs from when an arrival was due to when
+//!   it completed, so time spent waiting for a free worker ([`SaturationPolicy::Queue`]) or behind a
+//!   late scheduler is included (no coordinated omission for recorded iterations; dropped arrivals under the default [`SaturationPolicy::Drop`] are not sampled). The work alone is
+//!   [`LoadMetrics::service_time_quantile`]. Closed-model latency is the service time.
+//! - **Throughput** is completions per second of the run's window, which ends when the driver
+//!   finished the profile and in-flight open-model work has drained ([`LoadMetrics::throughput`]).
 //!
 //! # Book reference
 //!

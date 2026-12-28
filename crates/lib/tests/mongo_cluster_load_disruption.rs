@@ -3,7 +3,7 @@
 //! Requires Docker. Run with:
 //!
 //! ```text
-//! cargo test -p shakedown --features mongodb-cluster,load --test mongo_cluster_load_disruption -- --ignored
+//! cargo test -p shakedown-rs --features mongodb-cluster,load --test mongo_cluster_load_disruption -- --ignored
 //! ```
 
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -20,7 +20,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features mongodb-cluster,load --test mongo_cluster_load_disruption -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features mongodb-cluster,load --test mongo_cluster_load_disruption -- --ignored"]
 async fn mongo_replica_set_load_step_down_meets_window_and_recovery_assertions() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::MongoReplicaSet(

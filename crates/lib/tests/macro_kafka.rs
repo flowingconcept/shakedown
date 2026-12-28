@@ -7,13 +7,13 @@
 //! With Docker available:
 //!
 //! ```text
-//! cargo test -p shakedown --features kafka macro_kafka -- --ignored
+//! cargo test -p shakedown-rs --features kafka macro_kafka -- --ignored
 //! ```
 
 use shakedown::{BuiltinResource, RegisteredResource};
 
 #[shakedown::test(resources = [Kafka])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka macro_kafka -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka macro_kafka -- --ignored"]
 async fn macro_attributed_kafka_provisions_and_exposes_bindings(ctx: &mut shakedown::Context) {
     // Given Docker-backed Kafka provisioned via the macro resource list
     // When we read Kafka bindings and the registered resource list

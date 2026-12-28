@@ -25,12 +25,17 @@ use super::metrics::LoadMetrics;
 use super::{ReportComparison, ReportComparisonMetric, ReportMetrics};
 
 /// Schema version for [`LoadBaseline::schema_version`] (bump when fields are incompatible).
-pub(crate) const LOAD_BASELINE_SCHEMA_VERSION: u32 = 1;
+///
+/// Version 2 records the success-only latency percentiles and the run-window throughput
+/// definition. A baseline saved under version 1 must be recaptured with
+/// [`LoadMetrics::save_baseline`].
+pub(crate) const LOAD_BASELINE_SCHEMA_VERSION: u32 = 2;
 
 /// Serializable performance snapshot for regression comparison.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LoadBaseline {
-    /// Format version; bump when the JSON shape changes incompatibly.
+    /// Format version; bump when the JSON shape changes incompatibly. Schema version 2 is the
+    /// success-only latency and run-window throughput contract.
     pub schema_version: u32,
     /// Scenario identifier this baseline was captured under.
     pub scenario_id: String,
@@ -189,33 +194,52 @@ impl From<&ComparisonResult> for ReportComparison {
 }
 
 /// Compare steady-state aggregates from `current` to frozen `baseline` numbers using `tolerance`.
+///
+/// Baselines use schema version 2, which records the success-only latency and run-window
+/// throughput definitions. A baseline saved under schema version 1 fails the comparison on
+/// `schema_version`; save a new baseline with [`LoadMetrics::save_baseline`]. The p50, p95, and
+/// p99 rows fail when the current steady-state window has no successful iterations.
 pub fn compare_load_metrics_to_baseline(
     current: &LoadMetrics,
     baseline: &LoadBaseline,
     tolerance: &Tolerance,
 ) -> ComparisonResult {
+    if baseline.schema_version != LOAD_BASELINE_SCHEMA_VERSION {
+        return ComparisonResult {
+            baseline_name: baseline.baseline_name.clone(),
+            tolerance: *tolerance,
+            metrics: vec![MetricComparison {
+                name: "schema_version".to_string(),
+                baseline_value: baseline.schema_version.to_string(),
+                current_value: LOAD_BASELINE_SCHEMA_VERSION.to_string(),
+                change_pct: 0.0,
+                threshold_pct: tolerance.percent,
+                passed: false,
+                limit_description:
+                    "schema version 2 records the success-only latency and run-window throughput definitions; save a new baseline with LoadMetrics::save_baseline"
+                        .to_string(),
+            }],
+            passed: false,
+        };
+    }
     let summary = &baseline.summary;
     let mut rows = Vec::new();
     let threshold_pct = tolerance.percent;
 
-    rows.push(compare_latency_ns_row(
-        "p50",
-        summary.p50_ns,
-        current.p50().as_nanos() as u64,
-        threshold_pct,
-    ));
-    rows.push(compare_latency_ns_row(
-        "p95",
-        summary.p95_ns,
-        current.p95().as_nanos() as u64,
-        threshold_pct,
-    ));
-    rows.push(compare_latency_ns_row(
-        "p99",
-        summary.p99_ns,
-        current.p99().as_nanos() as u64,
-        threshold_pct,
-    ));
+    // An empty success histogram reads as zero latency, which would pass against any baseline.
+    let no_successes = current.successful_operations() == 0;
+    for (name, baseline_ns, current_ns) in [
+        ("p50", summary.p50_ns, current.p50().as_nanos() as u64),
+        ("p95", summary.p95_ns, current.p95().as_nanos() as u64),
+        ("p99", summary.p99_ns, current.p99().as_nanos() as u64),
+    ] {
+        let mut row = compare_latency_ns_row(name, baseline_ns, current_ns, threshold_pct);
+        if no_successes {
+            row.passed = false;
+            row.limit_description = "no successful iterations".to_string();
+        }
+        rows.push(row);
+    }
     rows.push(compare_throughput_row(
         summary.throughput,
         current.throughput(),

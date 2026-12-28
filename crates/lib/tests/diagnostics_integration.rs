@@ -1,11 +1,11 @@
 //! Integration tests for Docker-backed infrastructure diagnostics.
 //!
-//! **No Docker:** see `tests/diagnostics_graceful.rs` (runs under `cargo test -p shakedown --features kafka`).
+//! **No Docker:** see `tests/diagnostics_graceful.rs` (runs under `cargo test -p shakedown-rs --features kafka`).
 //!
 //! **Docker:** ignored tests require a working engine. Run:
 //!
 //! ```text
-//! cargo test -p shakedown --features kafka --test diagnostics_integration -- --ignored
+//! cargo test -p shakedown-rs --features kafka --test diagnostics_integration -- --ignored
 //! ```
 
 use serial_test::serial;

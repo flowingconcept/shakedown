@@ -79,7 +79,7 @@
 //! service should write that value into the outbox column; the publisher then targets the same
 //! namespaced topic that the harness and helpers use.
 //!
-//! The string injected for a logical topic is the same as [`KafkaBindings::topic_namespace`]
+//! The string injected for a logical topic is the same as [`KafkaBindings::topic_namespace`](crate::resources::KafkaBindings::topic_namespace)
 //! for that name—your test can assert the pipeline using the logical topic on helpers while
 //! trusting that the env-injected name matches:
 //!
@@ -126,17 +126,15 @@
 //! - Use **Pattern B** when topic names are **fixed in code** and changing them is impractical;
 //!   treat the scenario database as the isolation boundary and accept the Kafka naming trade-off.
 //!
-//! ## Inheriting the pinned `rdkafka` version
+//! ## Matching the pinned `rdkafka` version
 //!
-//! Shakedown pins `rdkafka` at **`=0.38`** to guarantee a reproducible build. When the `kafka`
-//! feature is enabled, the crate re-exports it as `shakedown::rdkafka`, so you can write:
+//! Shakedown pins `rdkafka` at **`=0.38`** to guarantee a reproducible build. Shakedown does not
+//! re-export `rdkafka`: bring your own driver (bindings as bridge) and declare it in your own
+//! `Cargo.toml`, for example `rdkafka = "=0.38"` to match the harness exactly:
 //!
-//! ```rust,no_run
-//! use shakedown::rdkafka::producer::FutureProducer;
+//! ```rust,ignore
+//! use rdkafka::producer::FutureProducer;
 //! ```
-//!
-//! …without declaring a separate `rdkafka` dependency in your own `Cargo.toml`. This prevents
-//! version skew between the harness and your test code.
 mod helpers;
 mod resource;
 #[cfg(test)]

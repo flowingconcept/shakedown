@@ -3,7 +3,7 @@
 //! Built with `--features mongodb-cluster`. **`#[ignore]`** so default `cargo test` skips Docker.
 //!
 //! ```text
-//! cargo test -p shakedown --features mongodb-cluster --test mongo_replica_set_vertical -- --ignored
+//! cargo test -p shakedown-rs --features mongodb-cluster --test mongo_replica_set_vertical -- --ignored
 //! ```
 
 use std::time::Duration;
@@ -16,7 +16,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features mongodb-cluster --test mongo_replica_set_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features mongodb-cluster --test mongo_replica_set_vertical -- --ignored"]
 async fn mongo_replica_set_provisions_three_nodes_and_elects_primary() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::MongoReplicaSet(
@@ -86,7 +86,7 @@ async fn mongo_replica_set_provisions_three_nodes_and_elects_primary() {
 }
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features mongodb-cluster --test mongo_replica_set_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features mongodb-cluster --test mongo_replica_set_vertical -- --ignored"]
 async fn mongo_replica_set_step_down_elects_different_primary() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::MongoReplicaSet(
@@ -142,7 +142,7 @@ async fn mongo_replica_set_step_down_elects_different_primary() {
 /// cluster via [`shakedown::ClusterHandle::reset_topology`] (single `run_scenario` so the harness
 /// does not tear down the suite between steps).
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features mongodb-cluster --test mongo_replica_set_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features mongodb-cluster --test mongo_replica_set_vertical -- --ignored"]
 async fn mongo_replica_set_reset_topology_restores_quorum_after_stop() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::MongoReplicaSet(

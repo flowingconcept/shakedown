@@ -34,8 +34,6 @@ use crate::resources::MongoBindings;
 use crate::resources::MysqlBindings;
 #[cfg(feature = "nats")]
 use crate::resources::NatsBindings;
-#[cfg(feature = "neo4j")]
-use crate::resources::Neo4jBindings;
 #[cfg(feature = "opensearch")]
 use crate::resources::OpenSearchBindings;
 #[cfg(any(feature = "postgres", feature = "timescaledb"))]
@@ -52,6 +50,8 @@ use crate::resources::RedisSentinelBindings;
 use crate::resources::SqliteBindings;
 #[cfg(feature = "weaviate")]
 use crate::resources::WeaviateBindings;
+#[cfg(feature = "neo4j")]
+use crate::resources::{neo4j_isolation_from_metadata, Neo4jBindings};
 #[cfg(all(feature = "fault-injection", feature = "kafka"))]
 use crate::resources::{BuiltinResource, RegisteredResource};
 #[cfg(feature = "mock-services")]
@@ -608,6 +608,19 @@ fn apply_resource_handles_to_neo4j_bindings(ctx: &mut Context, handles: &[Resour
             .and_then(|value| value.as_u64())
             .map(|port| port as u16);
         let database = meta.get("database").and_then(|value| value.as_str());
+        let namespace = meta
+            .get("namespace")
+            .and_then(|value| value.as_str())
+            .unwrap_or("");
+        let enterprise_database = meta
+            .get("enterprise_database")
+            .and_then(|value| value.as_bool());
+        let isolation = meta.get("isolation").and_then(|value| value.as_str());
+        let Some(isolation) =
+            neo4j_isolation_from_metadata(namespace, enterprise_database, isolation)
+        else {
+            continue;
+        };
         let username = meta.get("username").and_then(|value| value.as_str());
         let password = meta.get("password").and_then(|value| value.as_str());
         let bolt_url = meta.get("bolt_url").and_then(|value| value.as_str());
@@ -633,6 +646,7 @@ fn apply_resource_handles_to_neo4j_bindings(ctx: &mut Context, handles: &[Resour
                 username: username.to_string(),
                 password: password.to_string(),
                 database: database.to_string(),
+                isolation,
             });
         }
     }

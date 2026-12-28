@@ -3,13 +3,13 @@
 //! Built with `--features mongodb`. **`#[ignore]`** unless `--ignored`.
 //!
 //! ```text
-//! cargo test -p shakedown --features mongodb --test helpers_mongo -- --ignored
+//! cargo test -p shakedown-rs --features mongodb --test helpers_mongo -- --ignored
 //! ```
 
 use mongodb::bson::doc;
 
 #[shakedown::test(resources = [Mongo])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features mongodb --test helpers_mongo -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features mongodb --test helpers_mongo -- --ignored"]
 async fn mongo_helpers_insert_then_assert(ctx: &mut shakedown::Context) {
     ctx.mongo()
         .expect("mongodb helpers")

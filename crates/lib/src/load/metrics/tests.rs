@@ -265,3 +265,229 @@ fn throughput_steady_matches_completed_over_elapsed_since_warmup_end() {
         elapsed
     );
 }
+
+#[test]
+fn p999_and_quantile_read_the_success_histogram() {
+    // Given 1..=1000 µs successful samples
+    let epoch = Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    for micros in 1..=1000u64 {
+        accumulator.record_success(epoch, Duration::from_micros(micros));
+    }
+    let metrics = LoadMetrics::new(accumulator);
+    // When we read p99.9 and arbitrary quantiles
+    let p999 = metrics.p999();
+    assert!(
+        p999 >= Duration::from_micros(995) && p999 <= Duration::from_micros(1001),
+        "p99.9 of 1..=1000 µs should be ~999 µs, got {p999:?}"
+    );
+    assert_eq!(metrics.quantile(0.5), metrics.p50());
+    assert_eq!(metrics.quantile(0.99), metrics.p99());
+    assert_eq!(metrics.quantile(0.999), p999);
+    // Then p99.9 tracks the success histogram, out-of-range fractions clamp, and NaN reads as the maximum
+    // Out-of-range fractions are clamped; a non-finite quantile reads as the histogram maximum.
+    assert_eq!(metrics.quantile(1.5), metrics.quantile(1.0));
+    assert_eq!(metrics.quantile(-1.0), metrics.quantile(0.0));
+    assert_eq!(metrics.quantile(f64::NAN), metrics.quantile(1.0));
+    assert_ne!(metrics.quantile(f64::NAN), metrics.quantile(0.0));
+}
+
+#[test]
+fn quantiles_are_zero_without_samples() {
+    // Given a metrics snapshot with no recorded iterations
+    let metrics = LoadMetrics::new(Arc::new(LoadMetricsAccumulator::new()));
+    // When we read every public latency quantile
+    // Then each quantile is zero because there is no sample
+    assert_eq!(metrics.p999(), Duration::ZERO);
+    assert_eq!(metrics.quantile(0.5), Duration::ZERO);
+    assert_eq!(metrics.service_time_quantile(0.5), Duration::ZERO);
+    assert_eq!(metrics.failure_latency_quantile(0.5), Duration::ZERO);
+}
+
+#[test]
+fn fast_failures_do_not_pull_success_latency_down() {
+    // Given equal numbers of 10 ms successes and 1 µs failures
+    let epoch = Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    for _ in 0..100 {
+        accumulator.record_success(epoch, Duration::from_millis(10));
+        accumulator.record_failure(epoch, Duration::from_micros(1));
+    }
+    // When we snapshot the run
+    let metrics = LoadMetrics::new(accumulator);
+    // Then success latency stays on the 10 ms samples
+    assert_eq!(metrics.successful_operations(), 100);
+    assert_eq!(metrics.failed_operations(), 100);
+    assert!((metrics.error_rate() - 0.5).abs() < f64::EPSILON);
+    for latency in [
+        metrics.p50(),
+        metrics.p99(),
+        metrics.min_latency(),
+        metrics.max_latency(),
+    ] {
+        assert!(
+            latency >= Duration::from_micros(9_990) && latency <= Duration::from_micros(10_010),
+            "success latency must ignore the 1 µs failures, got {latency:?}"
+        );
+    }
+    let failure_p50 = metrics.failure_latency_quantile(0.5);
+    assert!(
+        failure_p50 <= Duration::from_micros(2),
+        "failure latency kept separately, got {failure_p50:?}"
+    );
+}
+
+#[test]
+fn steady_state_percentiles_ignore_failures_too() {
+    // Given warmup exclusion and mixed success/failure samples in the steady window
+    let epoch = Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    let steady = epoch + Duration::from_millis(250);
+    accumulator.set_warmup_end(epoch + Duration::from_millis(200));
+    for _ in 0..50 {
+        accumulator.record_success(steady, Duration::from_millis(20));
+        accumulator.record_failure(steady, Duration::from_micros(5));
+    }
+    // When we read the steady-state success percentiles
+    let metrics = LoadMetrics::new(accumulator);
+    let p50 = metrics.p50();
+    // Then the 5 µs failures do not pull the success window down
+    assert!(
+        p50 >= Duration::from_micros(19_980) && p50 <= Duration::from_micros(20_020),
+        "steady-state p50 should be ~20 ms, got {p50:?}"
+    );
+    let windowed = metrics.p99_during(&(epoch..steady + Duration::from_millis(1)));
+    assert!(
+        windowed >= Duration::from_micros(19_980),
+        "got {windowed:?}"
+    );
+}
+
+#[test]
+fn latency_includes_queueing_while_service_time_does_not() {
+    // Given a success whose scheduled latency is 50 ms and whose service time is 5 ms
+    let epoch = Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    accumulator.record_success_timed(epoch, Duration::from_millis(50), Duration::from_millis(5));
+    // When we read latency and service-time p50
+    let metrics = LoadMetrics::new(accumulator);
+    let latency = metrics.p50();
+    let service = metrics.service_time_quantile(0.5);
+    // Then latency is ~50 ms from the scheduled arrival, while service time is ~5 ms
+    assert!(
+        latency >= Duration::from_micros(49_950) && latency <= Duration::from_micros(50_050),
+        "latency from scheduled arrival, got {latency:?}"
+    );
+    assert!(
+        service >= Duration::from_micros(4_995) && service <= Duration::from_micros(5_005),
+        "service time excludes the wait, got {service:?}"
+    );
+}
+
+#[test]
+fn throughput_window_ends_when_the_run_ends() {
+    // Given 100 completions in a 1 s run that ended 2 s ago
+    let epoch = Instant::now() - Duration::from_secs(3);
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    for _ in 0..100 {
+        accumulator.record_success(epoch + Duration::from_millis(500), Duration::from_millis(1));
+    }
+    accumulator.set_run_end(epoch + Duration::from_secs(1));
+    // A later end does not move the window once the run has ended.
+    accumulator.set_run_end(epoch + Duration::from_secs(2));
+    // When we read throughput three seconds after the run started
+    let metrics = LoadMetrics::new(accumulator);
+    let throughput = metrics.throughput();
+    // Then the window is the 1 s run, so 100 completions still read ~100/s
+    assert!(
+        (99.0..=101.0).contains(&throughput),
+        "100 completions over a 1 s run should read ~100/s even 3 s later, got {throughput}"
+    );
+}
+
+#[test]
+fn queued_latency_above_sixty_seconds_stays_in_percentiles() {
+    // Given a successful open-model iteration whose scheduled-to-complete latency is 90 seconds
+    let epoch = Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    accumulator.record_success(epoch, Duration::from_secs(90));
+    let metrics = LoadMetrics::new(accumulator);
+    // When we read p99 and max latency
+    let p99 = metrics.p99();
+    // Then the 90-second sample is present instead of being dropped by a 60-second histogram bound
+    assert!(
+        p99 >= Duration::from_secs(89) && p99 <= Duration::from_secs(91),
+        "p99 should keep a 90 s success, got {p99:?}"
+    );
+    assert!(metrics.max_latency() >= Duration::from_secs(89));
+}
+
+#[test]
+fn latency_above_one_hour_stays_in_percentiles() {
+    // Given a successful iteration whose latency is two hours
+    let epoch = Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    accumulator.record_success(epoch, Duration::from_secs(2 * 60 * 60));
+    let metrics = LoadMetrics::new(accumulator);
+    // When we read p99 and the report histogram
+    let p99 = metrics.p99();
+    let histogram = metrics.clone_latency_histogram_for_report();
+    // Then the two-hour sample is present instead of being dropped by a one-hour bound
+    assert!(
+        p99 >= Duration::from_secs(2 * 60 * 60 - 60)
+            && p99 <= Duration::from_secs(2 * 60 * 60 + 60),
+        "p99 should keep a 2 h success, got {p99:?}"
+    );
+    assert_eq!(histogram.len(), 1);
+    assert!(metrics.max_latency() >= Duration::from_secs(2 * 60 * 60 - 1));
+}
+
+#[test]
+fn service_and_failure_quantiles_use_the_steady_state_window() {
+    // Given slow warmup samples and faster steady-state samples after warmup ends
+    let epoch = Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    accumulator.record_success_timed(
+        epoch + Duration::from_millis(10),
+        Duration::from_millis(50),
+        Duration::from_millis(50),
+    );
+    accumulator.record_failure(epoch + Duration::from_millis(20), Duration::from_millis(80));
+    accumulator.set_warmup_end(epoch + Duration::from_millis(200));
+    accumulator.record_success_timed(
+        epoch + Duration::from_millis(250),
+        Duration::from_millis(5),
+        Duration::from_millis(5),
+    );
+    accumulator.record_failure(epoch + Duration::from_millis(260), Duration::from_millis(8));
+    let metrics = LoadMetrics::new(accumulator);
+    // When we read service-time and failure-latency quantiles
+    let service = metrics.service_time_quantile(0.5);
+    let failure = metrics.failure_latency_quantile(0.5);
+    // Then both ignore the warmup window, matching p50
+    assert!(
+        service >= Duration::from_micros(4_990) && service <= Duration::from_micros(5_010),
+        "steady-state service p50 should be ~5 ms, got {service:?}"
+    );
+    assert!(
+        failure >= Duration::from_micros(7_990) && failure <= Duration::from_micros(8_010),
+        "steady-state failure p50 should be ~8 ms, got {failure:?}"
+    );
+}
+
+#[test]
+fn throughput_uses_now_while_the_run_is_active() {
+    // Given 100 completions in a run that started about 2 s ago and is still active
+    let epoch = Instant::now() - Duration::from_secs(2);
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    for _ in 0..100 {
+        accumulator.record_success(epoch + Duration::from_millis(500), Duration::from_millis(1));
+    }
+    // When we read throughput before the run ends
+    let throughput = LoadMetrics::new(accumulator).throughput();
+    // Then the window is wall time until now, so the rate is about 50/s
+    assert!(
+        (40.0..=51.0).contains(&throughput),
+        "100 completions over ~2 s of an active run, got {throughput}"
+    );
+}

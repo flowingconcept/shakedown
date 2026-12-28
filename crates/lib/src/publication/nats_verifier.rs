@@ -61,7 +61,7 @@ pub(crate) fn default_stream_name_for_namespaced_subject(namespaced_subject: &st
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct NatsPublicationVerifierOptions {
     /// JetStream stream name. If empty (after trim), [`NatsPublicationVerifier`] derives a name
-    /// via [`default_stream_name_for_namespaced_subject`] from the namespaced subject.
+    /// via `default_stream_name_for_namespaced_subject` from the namespaced subject.
     pub stream_name: String,
 }
 

@@ -2,7 +2,7 @@
 //! `reconnect_node` / `reset_topology` without stopping `mongod` containers.
 //!
 //! ```text
-//! cargo test -p shakedown --features mongodb-cluster,fault-injection --test mongo_replica_set_inter_node_toxiproxy -- --ignored
+//! cargo test -p shakedown-rs --features mongodb-cluster,fault-injection --test mongo_replica_set_inter_node_toxiproxy -- --ignored
 //! ```
 
 use std::time::Duration;
@@ -15,7 +15,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features mongodb-cluster,fault-injection --test mongo_replica_set_inter_node_toxiproxy -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features mongodb-cluster,fault-injection --test mongo_replica_set_inter_node_toxiproxy -- --ignored"]
 async fn mongo_replica_set_inter_node_mesh_partition_rejoin() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::Toxiproxy(

@@ -3,7 +3,7 @@
 //! Built with `--features elasticsearch`. **`#[ignore]`** so default `cargo test` skips Docker.
 //!
 //! ```text
-//! cargo test -p shakedown --features elasticsearch --test elasticsearch_vertical -- --ignored
+//! cargo test -p shakedown-rs --features elasticsearch --test elasticsearch_vertical -- --ignored
 //! ```
 
 use shakedown::{
@@ -11,7 +11,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features elasticsearch --test elasticsearch_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features elasticsearch --test elasticsearch_vertical -- --ignored"]
 async fn elasticsearch_provisions_and_sets_bindings() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::Elasticsearch(

@@ -31,7 +31,7 @@ const RABBIT_MGMT_PORT: u16 = 15672;
 /// **`rabbitmq:<tag>-management`** so the management API is available for quorum leadership queries.
 const DEFAULT_IMAGE_TAG: &str = "4.0-management";
 const DEFAULT_NODE_COUNT: usize = 3;
-const PROVISION_TIMEOUT: Duration = Duration::from_secs(120);
+const PROVISION_TIMEOUT: Duration = Duration::from_secs(240);
 
 #[allow(clippy::large_enum_variant)]
 enum SuiteRabbitClusterState {
@@ -104,40 +104,41 @@ fn build_multi_host_amqp_uri(
     format!("amqp://{username}:{password}@{hosts}/%2f")
 }
 
+async fn probe_amqp_uri(uri: &str) -> Result<(), String> {
+    let conn = Connection::connect(uri, ConnectionProperties::default())
+        .await
+        .map_err(|error| error.to_string())?;
+    conn.create_channel()
+        .await
+        .map_err(|error| error.to_string())?;
+    let _ = timeout(
+        Duration::from_secs(2),
+        conn.close(200, ShortString::from("shakedown_ready")),
+    )
+    .await;
+    Ok(())
+}
+
 async fn wait_amqp_uri_ready(uri: &str, resource_label: &str) -> Result<(), InfrastructureError> {
-    const ATTEMPTS: u32 = 90;
-    for attempt in 0..ATTEMPTS {
-        match Connection::connect(uri, ConnectionProperties::default()).await {
-            Ok(conn) => match conn.create_channel().await {
-                Ok(_) => {
-                    let _ = conn.close(200, ShortString::from("shakedown_ready")).await;
-                    return Ok(());
-                }
-                Err(_) if attempt + 1 == ATTEMPTS => {
-                    return Err(InfrastructureError::Readiness {
-                        resource: resource_label.to_string(),
-                        source: Box::new(std::io::Error::other(
-                            "RabbitMQ AMQP channel did not open in time",
-                        )),
-                    });
-                }
-                Err(_) => {}
-            },
-            Err(error) if attempt + 1 == ATTEMPTS => {
-                return Err(InfrastructureError::Readiness {
-                    resource: resource_label.to_string(),
-                    source: Box::new(std::io::Error::other(error.to_string())),
-                });
+    const ATTEMPTS: u32 = 60;
+    const PER_ATTEMPT_TIMEOUT: Duration = Duration::from_secs(5);
+    let mut last_error = String::from("RabbitMQ AMQP connection did not succeed in time");
+    for _ in 0..ATTEMPTS {
+        match timeout(PER_ATTEMPT_TIMEOUT, probe_amqp_uri(uri)).await {
+            Ok(Ok(())) => return Ok(()),
+            Ok(Err(error)) => last_error = error,
+            Err(_) => {
+                last_error = format!(
+                    "RabbitMQ AMQP probe timed out after {}s",
+                    PER_ATTEMPT_TIMEOUT.as_secs()
+                );
             }
-            Err(_) => {}
         }
         tokio::time::sleep(Duration::from_millis(400)).await;
     }
     Err(InfrastructureError::Readiness {
         resource: resource_label.to_string(),
-        source: Box::new(std::io::Error::other(
-            "RabbitMQ AMQP connection did not succeed in time",
-        )),
+        source: Box::new(std::io::Error::other(last_error)),
     })
 }
 
@@ -316,7 +317,7 @@ async fn provision_suite_inner(
             let start0 = GenericImage::new("rabbitmq", tag)
                 .with_exposed_port(RABBIT_AMQP_PORT.tcp())
                 .with_exposed_port(RABBIT_MGMT_PORT.tcp())
-                .with_wait_for(WaitFor::seconds(2))
+                .with_wait_for(WaitFor::message_on_stdout("Server startup complete"))
                 .with_env_var("RABBITMQ_ERLANG_COOKIE", cookie.as_str())
                 .with_env_var("RABBITMQ_NODENAME", nodename0.as_str())
                 .with_mount(Mount::bind_mount(
@@ -356,7 +357,7 @@ async fn provision_suite_inner(
                         let start_image = GenericImage::new("rabbitmq", tag.as_str())
                             .with_exposed_port(RABBIT_AMQP_PORT.tcp())
                             .with_exposed_port(RABBIT_MGMT_PORT.tcp())
-                            .with_wait_for(WaitFor::seconds(2))
+                            .with_wait_for(WaitFor::message_on_stdout("Server startup complete"))
                             .with_env_var("RABBITMQ_ERLANG_COOKIE", cookie.as_str())
                             .with_env_var("RABBITMQ_NODENAME", nodename.as_str())
                             .with_mount(Mount::bind_mount(

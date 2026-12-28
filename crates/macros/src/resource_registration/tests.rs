@@ -18,6 +18,51 @@ impl Parse for BracketedResourceEntries {
 }
 
 #[test]
+fn neo4j_enterprise_resource_spec_builds() {
+    // Given a Neo4j resource that requests Enterprise isolation
+    let resource_ident: ResourceSpec =
+        parse_str("Neo4j(enterprise = true)").expect("parse Neo4j with enterprise");
+    // When registration tokens are built
+    let expansion = build_resource_registration(&resource_ident)
+        .expect("Neo4j(enterprise = true) should expand")
+        .to_string();
+    // Then the expansion opts into Enterprise isolation on the registered resource
+    assert!(
+        expansion.contains("with_enterprise_license_accepted")
+            && expansion.contains("Neo4jResource"),
+        "expansion should call with_enterprise_license_accepted: {expansion}",
+    );
+}
+
+#[test]
+fn neo4j_community_resource_spec_clears_enterprise_opt_in() {
+    // Given a Neo4j resource that explicitly requests Community
+    let resource_ident: ResourceSpec =
+        parse_str("Neo4j(enterprise = false)").expect("parse Neo4j with enterprise false");
+    // When registration tokens are built
+    let expansion = build_resource_registration(&resource_ident)
+        .expect("Neo4j(enterprise = false) should expand")
+        .to_string();
+    // Then the expansion forces Community even if the process env opted into Enterprise
+    assert!(
+        expansion.contains("with_community") && expansion.contains("Neo4jResource"),
+        "expansion should call with_community: {expansion}",
+    );
+}
+
+#[test]
+fn neo4j_duplicate_enterprise_keys_are_rejected() {
+    // Given a Neo4j resource that names enterprise twice
+    let resource_ident: ResourceSpec = parse_str("Neo4j(enterprise = true, enterprise = false)")
+        .expect("parse duplicate enterprise keys");
+    // When registration tokens are built
+    let error = build_resource_registration(&resource_ident)
+        .expect_err("duplicate enterprise keys must fail");
+    // Then expansion fails instead of silently taking the last value
+    assert!(error.to_string().contains("enterprise"), "got {}", error);
+}
+
+#[test]
 fn mariadb_named_resource_spec_builds() {
     let resource_ident: ResourceSpec =
         parse_str(r#"MariaDB(name = "primary")"#).expect("parse MariaDB with name");

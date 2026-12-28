@@ -20,7 +20,7 @@ use crate::error::{InfrastructureError, ShakedownError};
 
 /// Async seed closure: receives scenario bindings by value and returns a harness error.
 ///
-/// Prefer the per-engine aliases ([`PostgresUserSeedFn`], [`KafkaUserSeedFn`], …) at call sites.
+/// Prefer the per-engine aliases (`PostgresUserSeedFn`, `KafkaUserSeedFn`, …) at call sites.
 pub type UserSeedFn<Bindings> = Box<
     dyn FnOnce(Bindings) -> Pin<Box<dyn Future<Output = Result<(), ShakedownError>> + Send>> + Send,
 >;

@@ -66,7 +66,7 @@ impl Default for ToxiproxyResource {
 }
 
 impl ToxiproxyResource {
-    /// Default image [`DEFAULT_IMAGE_NAME`] — suite broker starts on first provision.
+    /// Default image `DEFAULT_IMAGE_NAME` — suite broker starts on first provision.
     pub fn new() -> Self {
         Self {
             image_name: DEFAULT_IMAGE_NAME.to_string(),
@@ -76,7 +76,7 @@ impl ToxiproxyResource {
         }
     }
 
-    /// Override the image tag (e.g. pin a release). Image name stays [`DEFAULT_IMAGE_NAME`].
+    /// Override the image tag (e.g. pin a release). Image name stays `DEFAULT_IMAGE_NAME`.
     pub fn with_image_tag(mut self, tag: impl Into<String>) -> Self {
         self.image_tag = Some(tag.into());
         self

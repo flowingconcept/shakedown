@@ -7,6 +7,19 @@ use syn::parse::{Parse, ParseStream};
 use syn::spanned::Spanned;
 use syn::{bracketed, parenthesized, Expr, Ident, Token};
 
+fn bool_literal(expr: &Expr, key: &str) -> syn::Result<bool> {
+    match expr {
+        Expr::Lit(syn::ExprLit {
+            lit: syn::Lit::Bool(lit),
+            ..
+        }) => Ok(lit.value),
+        _ => Err(syn::Error::new(
+            expr.span(),
+            format!("`{key}` must be a boolean literal (`true` or `false`)"),
+        )),
+    }
+}
+
 fn path_string_literal(expr: &Expr, key: &str) -> syn::Result<syn::LitStr> {
     match expr {
         Expr::Lit(syn::ExprLit {
@@ -699,15 +712,44 @@ pub(crate) fn build_resource_registration(spec: &ResourceSpec) -> syn::Result<To
         }
         "Neo4j" => {
             reject_binding_name_if_unsupported(spec, &binding_name_lit)?;
-            if rest_config.is_some() {
-                return Err(syn::Error::new(
-                    spec.ident.span(),
-                    "Neo4j resource does not support configuration",
-                ));
+            let mut builder_tokens = quote! {
+                ::shakedown::Neo4jResource::new()
+            };
+            if let Some(config) = &rest_config {
+                let mut enterprise_seen = false;
+                for (key, value) in config {
+                    match key.to_string().as_str() {
+                        "enterprise" => {
+                            if enterprise_seen {
+                                return Err(syn::Error::new(
+                                    key.span(),
+                                    "duplicate Neo4j configuration key `enterprise`",
+                                ));
+                            }
+                            enterprise_seen = true;
+                            let enabled = bool_literal(value, "enterprise")?;
+                            if enabled {
+                                builder_tokens = quote! {
+                                    #builder_tokens.with_enterprise_license_accepted()
+                                };
+                            } else {
+                                builder_tokens = quote! {
+                                    #builder_tokens.with_community()
+                                };
+                            }
+                        }
+                        _ => {
+                            return Err(syn::Error::new(
+                                key.span(),
+                                "unknown Neo4j configuration key; valid keys are `enterprise`",
+                            ));
+                        }
+                    }
+                }
             }
             return Ok(quote! {
                 ctx.register_builtin(::shakedown::BuiltinResource::Neo4j(
-                    ::shakedown::Neo4jResource::new(),
+                    #builder_tokens,
                 ));
             });
         }

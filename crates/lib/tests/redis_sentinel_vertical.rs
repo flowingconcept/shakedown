@@ -3,7 +3,7 @@
 //! Built with `--features redis-sentinel`. **`#[ignore]`** so default `cargo test` skips Docker.
 //!
 //! ```text
-//! cargo test -p shakedown --features redis-sentinel --test redis_sentinel_vertical -- --ignored
+//! cargo test -p shakedown-rs --features redis-sentinel --test redis_sentinel_vertical -- --ignored
 //! ```
 
 use std::time::Duration;
@@ -15,7 +15,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features redis-sentinel --test redis_sentinel_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features redis-sentinel --test redis_sentinel_vertical -- --ignored"]
 async fn redis_sentinel_quorum_helpers_and_replicas() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::RedisSentinel(
@@ -127,7 +127,7 @@ async fn redis_sentinel_quorum_helpers_and_replicas() {
 }
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features redis-sentinel --test redis_sentinel_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features redis-sentinel --test redis_sentinel_vertical -- --ignored"]
 async fn redis_sentinel_sentinel_client_set_get_and_survives_failover() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::RedisSentinel(
@@ -204,7 +204,7 @@ async fn redis_sentinel_sentinel_client_set_get_and_survives_failover() {
 }
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features redis-sentinel --test redis_sentinel_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features redis-sentinel --test redis_sentinel_vertical -- --ignored"]
 async fn redis_sentinel_trigger_failover_changes_primary() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::RedisSentinel(

@@ -115,7 +115,7 @@ pub const DEFAULT_RESOURCE_BINDING_NAME: &str = "default";
 /// Mutable scenario state for one run: resources, backend, ids, and optional messaging/DB bindings.
 ///
 /// Why: the harness and scenario body share one place for registered infrastructure and
-/// per-run metadata so [`run_scenario`] can drive provision → teardown without global singletons.
+/// per-run metadata so [`run_scenario`](crate::run_scenario) can drive provision → teardown without global singletons.
 ///
 /// How: constructed with [`Context::new`] or by `#[shakedown::test]`; the scenario function receives
 /// `&mut Context` to register extras, configure builtins via `Context::*_resource_mut()` before provision, or read [`Context::scenario_id`], [`Context::kafka_bindings`],
@@ -203,7 +203,7 @@ pub struct Context {
     /// Skip applying Kafka bindings from handles until the proxied bootstrap is known.
     #[cfg(all(feature = "fault-injection", feature = "kafka"))]
     kafka_bindings_apply_deferred: bool,
-    /// Per-container Docker stats rings (diagnostics); set by [`run_scenario`] when monitoring runs.
+    /// Per-container Docker stats rings (diagnostics); set by [`run_scenario`](crate::run_scenario) when monitoring runs.
     #[cfg(all(
         any(
             feature = "kafka",
@@ -228,7 +228,7 @@ pub struct Context {
         not(feature = "no-diagnostics"),
     ))]
     stats_rings: Option<crate::diagnostics::SharedResourceStatsRings>,
-    /// HTTP mock services registered before [`run_scenario`] starts servers (after seed).
+    /// HTTP mock services registered before [`run_scenario`](crate::run_scenario) starts servers (after seed).
     #[cfg(feature = "mock-services")]
     pub(in crate::lifecycle) pending_http_mock_services:
         Vec<(String, Arc<dyn HttpMockServiceTrait>)>,
@@ -238,13 +238,13 @@ pub struct Context {
     /// HTTP mock service server tasks: shutdown channel + join handle (paired with names for timeline messages).
     #[cfg(feature = "mock-services")]
     pub(in crate::lifecycle) http_mock_service_servers: Vec<(String, HttpMockServiceServer)>,
-    /// TCP mock services registered before [`run_scenario`] starts listeners (after seed).
+    /// TCP mock services registered before [`run_scenario`](crate::run_scenario) starts listeners (after seed).
     #[cfg(all(feature = "mock-services", feature = "tcp-mock-services"))]
     pub(in crate::lifecycle) pending_tcp_mock_services: Vec<(String, TcpMockServiceRegistration)>,
     /// TCP mock accept loops (shutdown channel + join handle).
     #[cfg(all(feature = "mock-services", feature = "tcp-mock-services"))]
     pub(in crate::lifecycle) tcp_mock_service_servers: Vec<(String, TcpMockServiceServer)>,
-    /// UDP mock services registered before [`run_scenario`] starts sockets (after seed).
+    /// UDP mock services registered before [`run_scenario`](crate::run_scenario) starts sockets (after seed).
     #[cfg(all(feature = "mock-services", feature = "udp-mock-services"))]
     pub(in crate::lifecycle) pending_udp_mock_services: Vec<(String, UdpMockServiceRegistration)>,
     /// UDP mock recv loops (shutdown channel + join handle).
@@ -253,14 +253,14 @@ pub struct Context {
     /// Local address HTTP and gRPC mock listeners bind to; port is always ephemeral (`0`). Defaults to loopback.
     #[cfg(feature = "mock-services")]
     pub(in crate::lifecycle) mock_service_bind_ip: std::net::IpAddr,
-    /// gRPC mock services registered before [`run_scenario`] starts tonic servers (after seed).
+    /// gRPC mock services registered before [`run_scenario`](crate::run_scenario) starts tonic servers (after seed).
     #[cfg(all(feature = "mock-services", feature = "grpc"))]
     pub(in crate::lifecycle) pending_grpc_mock_services:
         Vec<(String, Arc<dyn GrpcMockServiceTrait>)>,
     /// Running gRPC mock service servers (tonic transport).
     #[cfg(all(feature = "mock-services", feature = "grpc"))]
     pub(in crate::lifecycle) grpc_mock_service_servers: Vec<(String, GrpcMockServiceServer)>,
-    /// True once HTTP and gRPC mock service servers have been started for this [`run_scenario`] invocation.
+    /// True once HTTP and gRPC mock service servers have been started for this [`run_scenario`](crate::run_scenario) invocation.
     #[cfg(feature = "mock-services")]
     pub(in crate::lifecycle) mock_service_servers_phase_complete: bool,
     /// Registered [`crate::service::ServiceSpec`] entries (service configured); [`ServiceHandle`] set when the service is running and healthy.
@@ -1007,7 +1007,7 @@ impl Context {
         crate::load::handle::start_load(self, load_name, profile, work).await
     }
 
-    /// Used by [`run_scenario`] to wire [`Event`] merge for load phase transitions.
+    /// Used by [`run_scenario`](crate::run_scenario) to wire [`Event`] merge for load phase transitions.
     #[cfg(feature = "load")]
     pub(crate) fn set_load_event_sender(
         &mut self,
@@ -1024,7 +1024,7 @@ impl Context {
         self.load_event_sender.as_ref()
     }
 
-    /// Used by [`run_scenario`] to merge [`crate::assert_eventually`] poll rows into [`crate::EventLog`].
+    /// Used by [`run_scenario`](crate::run_scenario) to merge [`crate::assert_eventually`] poll rows into [`crate::EventLog`].
     pub(crate) fn set_scenario_application_event_sender(
         &mut self,
         sender: Option<std::sync::mpsc::Sender<crate::event::Event>>,
@@ -1658,16 +1658,16 @@ impl Context {
 
     /// Set the local IP address HTTP and gRPC mock listeners bind to (port is always ephemeral).
     ///
-    /// Defaults to [`std::net::Ipv4Addr::LOCALHOST`]. Call before [`run_scenario`], for example
+    /// Defaults to [`std::net::Ipv4Addr::LOCALHOST`]. Call before [`run_scenario`](crate::run_scenario), for example
     /// `Ipv4Addr::UNSPECIFIED` (`0.0.0.0`) when something on the host network must dial the stub.
     #[cfg(feature = "mock-services")]
     pub fn set_mock_service_bind_ip(&mut self, ip: std::net::IpAddr) {
         self.mock_service_bind_ip = ip;
     }
 
-    /// Register an HTTP mock service server to be started after the seed phase of [`run_scenario`].
+    /// Register an HTTP mock service server to be started after the seed phase of [`run_scenario`](crate::run_scenario).
     ///
-    /// Call before [`run_scenario`]. After servers start, use [`Self::mock_service_url`] and [`Self::mock_service`].
+    /// Call before [`run_scenario`](crate::run_scenario). After servers start, use [`Self::mock_service_url`] and [`Self::mock_service`].
     #[cfg(feature = "mock-services")]
     pub fn register_http_mock_service(
         &mut self,
@@ -1725,9 +1725,9 @@ impl Context {
         Ok(())
     }
 
-    /// Register a gRPC mock service server to be started after the seed phase of [`run_scenario`].
+    /// Register a gRPC mock service server to be started after the seed phase of [`run_scenario`](crate::run_scenario).
     ///
-    /// Call before [`run_scenario`]. After servers start, use [`Self::mock_service_url`] and [`Self::mock_service`].
+    /// Call before [`run_scenario`](crate::run_scenario). After servers start, use [`Self::mock_service_url`] and [`Self::mock_service`].
     #[cfg(all(feature = "mock-services", feature = "grpc"))]
     pub fn register_grpc_mock_service(
         &mut self,
@@ -1780,9 +1780,9 @@ impl Context {
         Ok(())
     }
 
-    /// Register a TCP mock service to be started after the seed phase of [`run_scenario`].
+    /// Register a TCP mock service to be started after the seed phase of [`run_scenario`](crate::run_scenario).
     ///
-    /// Call before [`run_scenario`]. After servers start, use [`Self::mock_service_url`] and [`Self::mock_service`].
+    /// Call before [`run_scenario`](crate::run_scenario). After servers start, use [`Self::mock_service_url`] and [`Self::mock_service`].
     #[cfg(all(feature = "mock-services", feature = "tcp-mock-services"))]
     pub fn register_tcp_mock_service(
         &mut self,
@@ -1835,9 +1835,9 @@ impl Context {
         Ok(())
     }
 
-    /// Register a UDP mock service to be started after the seed phase of [`run_scenario`].
+    /// Register a UDP mock service to be started after the seed phase of [`run_scenario`](crate::run_scenario).
     ///
-    /// Call before [`run_scenario`]. After servers start, use [`Self::mock_service_url`] and [`Self::mock_service`].
+    /// Call before [`run_scenario`](crate::run_scenario). After servers start, use [`Self::mock_service_url`] and [`Self::mock_service`].
     #[cfg(all(feature = "mock-services", feature = "udp-mock-services"))]
     pub fn register_udp_mock_service(
         &mut self,
@@ -1899,7 +1899,7 @@ impl Context {
     /// Client-facing base URL for a registered mock service (HTTP or gRPC).
     ///
     /// Returns [`None`] if no mock service was registered under `name` or mock service servers have not
-    /// started yet for this run (e.g. called before [`run_scenario`] has bound listeners).
+    /// started yet for this run (e.g. called before [`run_scenario`](crate::run_scenario) has bound listeners).
     #[cfg(feature = "mock-services")]
     pub fn mock_service_url(&self, name: &str) -> Option<String> {
         self.mock_service_handles
@@ -2266,7 +2266,7 @@ impl Context {
         self.stats_rings.as_ref()
     }
 
-    /// Install or clear the stats ring handle (used by [`run_scenario`] and tests).
+    /// Install or clear the stats ring handle (used by [`run_scenario`](crate::run_scenario) and tests).
     #[cfg(all(
         any(
             feature = "kafka",
@@ -2421,7 +2421,7 @@ impl Default for Context {
 
 /// Builds a [`Context`] with [`crate::resources::BuiltinResource::Fake`] already registered.
 ///
-/// Convenience for tests that call [`run_scenario`] directly without `#[shakedown::test(resources = [Fake])]`.
+/// Convenience for tests that call [`run_scenario`](crate::run_scenario) directly without `#[shakedown::test(resources = [Fake])]`.
 pub fn new_context_with_fake_resource() -> Context {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::Fake(FakeResource::default()));

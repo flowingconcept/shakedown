@@ -162,7 +162,7 @@ impl QdrantResource {
         }
     }
 
-    /// Override the image tag. Repository stays [`DEFAULT_QDRANT_IMAGE_REPOSITORY`].
+    /// Override the image tag. Repository stays `DEFAULT_QDRANT_IMAGE_REPOSITORY`.
     pub fn with_image_tag(mut self, tag: impl Into<String>) -> Self {
         self.image_tag = Some(tag.into());
         self
@@ -324,24 +324,42 @@ impl Resource for QdrantResource {
         let _ = host;
 
         let ready_url = format!("{}/readyz", self.rest_url.trim_end_matches('/'));
-        let response = reqwest::Client::new()
-            .get(&ready_url)
-            .send()
-            .await
+        let client = reqwest::Client::builder()
+            .timeout(std::time::Duration::from_secs(4))
+            .build()
             .map_err(|error| InfrastructureError::Readiness {
                 resource: RESOURCE_NAME.into(),
-                source: Box::new(std::io::Error::other(error.to_string())),
+                source: Box::new(error),
             })?;
-        if !response.status().is_success() {
-            return Err(InfrastructureError::Readiness {
-                resource: RESOURCE_NAME.into(),
-                source: Box::new(std::io::Error::other(format!(
-                    "GET /readyz returned HTTP {}",
-                    response.status()
-                ))),
-            });
+        const ATTEMPTS: u32 = 30;
+        for attempt in 0..ATTEMPTS {
+            match client.get(&ready_url).send().await {
+                Ok(response) if response.status().is_success() => return Ok(()),
+                Ok(response) if attempt + 1 == ATTEMPTS => {
+                    return Err(InfrastructureError::Readiness {
+                        resource: RESOURCE_NAME.into(),
+                        source: Box::new(std::io::Error::other(format!(
+                            "GET /readyz returned HTTP {}",
+                            response.status()
+                        ))),
+                    });
+                }
+                Err(error) if attempt + 1 == ATTEMPTS => {
+                    return Err(InfrastructureError::Readiness {
+                        resource: RESOURCE_NAME.into(),
+                        source: Box::new(std::io::Error::other(error.to_string())),
+                    });
+                }
+                Ok(_) | Err(_) => {}
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
-        Ok(())
+        Err(InfrastructureError::Readiness {
+            resource: RESOURCE_NAME.into(),
+            source: Box::new(std::io::Error::other(
+                "Qdrant readiness: attempts exhausted",
+            )),
+        })
     }
 
     async fn apply_default_seed(&mut self) -> Result<(), InfrastructureError> {

@@ -13,29 +13,42 @@ use super::{ReportAssertion, ReportComparison};
 /// 100ms buckets for windowed percentile merges (same grid the load driver uses for steady-state reconstruction).
 const BUCKET_MS: u128 = 100;
 
-/// One time bucket: latency histogram plus per-bucket outcome counters (windowed error rate / throughput).
-#[derive(Debug)]
+/// One time bucket: latency histograms allocated on the first sample of each kind, plus per-bucket
+/// outcome counters (windowed error rate / throughput).
+#[derive(Debug, Default)]
 struct TimeBucket {
-    latency_ns: Mutex<Histogram<u64>>,
+    latency_ns: Mutex<Option<Histogram<u64>>>,
+    service_time_ns: Mutex<Option<Histogram<u64>>>,
+    failure_latency_ns: Mutex<Option<Histogram<u64>>>,
     successful: AtomicU64,
     failed: AtomicU64,
     dropped: AtomicU64,
 }
 
-impl Default for TimeBucket {
-    fn default() -> Self {
-        Self {
-            latency_ns: Mutex::new(new_latency_histogram()),
-            successful: AtomicU64::new(0),
-            failed: AtomicU64::new(0),
-            dropped: AtomicU64::new(0),
-        }
-    }
+fn new_latency_histogram() -> Histogram<u64> {
+    // Auto-resizing: open-model latency includes unbounded queue wait, so a fixed upper bound
+    // would drop long samples from the percentiles.
+    Histogram::new(3).expect("latency histogram")
 }
 
-fn new_latency_histogram() -> Histogram<u64> {
-    // 1 ns .. 60 s, 3 significant figures — operation latency in nanoseconds.
-    Histogram::new_with_bounds(1, 60_000_000_000, 3).expect("latency histogram bounds")
+fn record_optional_histogram(slot: &Mutex<Option<Histogram<u64>>>, value: u64) {
+    let mut guard = slot.lock().expect("histogram");
+    let histogram = guard.get_or_insert_with(new_latency_histogram);
+    let _ = histogram.record(value);
+}
+
+fn merge_optional_histogram(
+    merged: &mut Histogram<u64>,
+    slot: &Mutex<Option<Histogram<u64>>>,
+) -> bool {
+    let guard = slot.lock().expect("histogram");
+    match guard.as_ref() {
+        Some(histogram) if !histogram.is_empty() => {
+            merged.add(histogram).expect("merge histograms");
+            true
+        }
+        _ => false,
+    }
 }
 
 /// Single read pass over buckets from `min_index`: merged histogram + outcome sums.
@@ -95,12 +108,23 @@ pub struct LoadMetricsAccumulator {
     dropped_iterations: AtomicU64,
     /// Wall time of the first failed iteration in this run (feeds recovery and disruption-duration metrics).
     first_failure_instant: Mutex<Option<Instant>>,
-    /// Combined latency for all completed iterations (success + failure) — global percentiles.
+    /// Latency of **successful** iterations over the whole run — global percentiles.
+    ///
+    /// Open-model latency runs from the scheduled arrival to completion, so it includes time an
+    /// arrival waited for a worker. Recorded iterations include that wait; dropped arrivals under
+    /// the default `SaturationPolicy::Drop` are not sampled. Failures are kept apart in
+    /// `failure_latency_ns` so fast errors cannot pull success percentiles down.
     global_latency_ns: Mutex<Histogram<u64>>,
+    /// Latency of failed iterations over the whole run.
+    failure_latency_ns: Mutex<Histogram<u64>>,
+    /// Service time of successful iterations (work start to completion, no queueing) over the whole run.
+    service_time_ns: Mutex<Histogram<u64>>,
     min_latency_ns: AtomicU64,
     max_latency_ns: AtomicU64,
     buckets: RwLock<Vec<TimeBucket>>,
     burst: Mutex<BurstState>,
+    /// Wall time the driver finished the profile and drained or aborted dispatched open-model iterations (`None` while the run is active).
+    run_end: Mutex<Option<Instant>>,
     /// Set when a load run starts from [`super::handle::start_load`](super::handle::start_load).
     load_profile_summary: Mutex<Option<String>>,
     /// Optional assertion rows to embed in JSON reports.
@@ -126,10 +150,13 @@ impl LoadMetricsAccumulator {
             dropped_iterations: AtomicU64::new(0),
             first_failure_instant: Mutex::new(None),
             global_latency_ns: Mutex::new(new_latency_histogram()),
+            failure_latency_ns: Mutex::new(new_latency_histogram()),
+            service_time_ns: Mutex::new(new_latency_histogram()),
             min_latency_ns: AtomicU64::new(u64::MAX),
             max_latency_ns: AtomicU64::new(0),
             buckets: RwLock::new(Vec::new()),
             burst: Mutex::new(BurstState::default()),
+            run_end: Mutex::new(None),
             load_profile_summary: Mutex::new(None),
             report_assertions: Mutex::new(None),
             report_comparison: Mutex::new(None),
@@ -146,10 +173,13 @@ impl LoadMetricsAccumulator {
             dropped_iterations: AtomicU64::new(0),
             first_failure_instant: Mutex::new(None),
             global_latency_ns: Mutex::new(new_latency_histogram()),
+            failure_latency_ns: Mutex::new(new_latency_histogram()),
+            service_time_ns: Mutex::new(new_latency_histogram()),
             min_latency_ns: AtomicU64::new(u64::MAX),
             max_latency_ns: AtomicU64::new(0),
             buckets: RwLock::new(Vec::new()),
             burst: Mutex::new(BurstState::default()),
+            run_end: Mutex::new(None),
             load_profile_summary: Mutex::new(None),
             report_assertions: Mutex::new(None),
             report_comparison: Mutex::new(None),
@@ -205,6 +235,24 @@ impl LoadMetricsAccumulator {
         *guard = Some(instant);
     }
 
+    /// Mark the moment the driver finished the profile and drained or aborted the open-model
+    /// iterations already dispatched; ends the window used by
+    /// [`LoadMetrics::throughput`].
+    pub(crate) fn set_run_end(&self, instant: Instant) {
+        let mut guard = self.run_end.lock().expect("run_end");
+        guard.get_or_insert(instant);
+    }
+
+    /// End of the throughput window: the recorded run end, or now while the run is active.
+    fn throughput_window_end(&self) -> Instant {
+        let run_end = *self.run_end.lock().expect("run_end");
+        let now = Instant::now();
+        match run_end {
+            Some(end) if end < now => end,
+            _ => now,
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn warmup_end_snapshot(&self) -> Option<Instant> {
         *self.warmup_end.lock().expect("warmup_end")
@@ -227,18 +275,48 @@ impl LoadMetricsAccumulator {
         update_atomic_max(&self.max_latency_ns, latency_ns);
     }
 
-    /// Record a successful iteration completed at `completed_at` with measured `latency`.
+    /// Record a successful iteration completed at `completed_at` with measured `latency`
+    /// (service time equal to latency: no queueing before the work started).
+    #[cfg(test)]
     pub(crate) fn record_success(&self, completed_at: Instant, latency: Duration) {
-        self.record_completion(completed_at, latency, CompletionKind::Success);
+        self.record_completion(completed_at, latency, latency, CompletionKind::Success);
     }
 
     /// Record a failed iteration completed at `completed_at` with measured `latency`.
+    #[cfg(test)]
     pub(crate) fn record_failure(&self, completed_at: Instant, latency: Duration) {
-        self.record_completion(completed_at, latency, CompletionKind::Failure);
+        self.record_completion(completed_at, latency, latency, CompletionKind::Failure);
     }
 
-    fn record_completion(&self, completed_at: Instant, latency: Duration, kind: CompletionKind) {
-        let latency_ns = latency.as_nanos().min(u128::from(u64::MAX)) as u64;
+    /// Record a successful iteration whose `latency` (scheduled arrival to completion) can exceed
+    /// its `service_time` (work start to completion) by the time it waited for a worker.
+    pub(crate) fn record_success_timed(
+        &self,
+        completed_at: Instant,
+        latency: Duration,
+        service_time: Duration,
+    ) {
+        self.record_completion(completed_at, latency, service_time, CompletionKind::Success);
+    }
+
+    /// Failed counterpart of [`Self::record_success_timed`].
+    pub(crate) fn record_failure_timed(
+        &self,
+        completed_at: Instant,
+        latency: Duration,
+        service_time: Duration,
+    ) {
+        self.record_completion(completed_at, latency, service_time, CompletionKind::Failure);
+    }
+
+    fn record_completion(
+        &self,
+        completed_at: Instant,
+        latency: Duration,
+        service_time: Duration,
+        kind: CompletionKind,
+    ) {
+        let latency_ns = duration_to_ns(latency);
         self.successful_operations.fetch_add(
             u64::from(kind == CompletionKind::Success),
             Ordering::Relaxed,
@@ -248,19 +326,34 @@ impl LoadMetricsAccumulator {
             Ordering::Relaxed,
         );
 
-        {
-            let mut global = self.global_latency_ns.lock().expect("global histogram");
-            let _ = global.record(latency_ns);
+        // Latency percentiles describe successful iterations only; failures get their own histogram.
+        match kind {
+            CompletionKind::Success => {
+                {
+                    let mut global = self.global_latency_ns.lock().expect("global histogram");
+                    let _ = global.record(latency_ns);
+                }
+                {
+                    let mut service = self.service_time_ns.lock().expect("service histogram");
+                    let _ = service.record(duration_to_ns(service_time));
+                }
+                self.update_min_max_ns(latency_ns);
+            }
+            CompletionKind::Failure => {
+                let mut failures = self.failure_latency_ns.lock().expect("failure histogram");
+                let _ = failures.record(latency_ns);
+            }
         }
-        self.update_min_max_ns(latency_ns);
 
         let index = self.bucket_index(completed_at);
         self.ensure_bucket(index);
         let buckets = self.buckets.read().expect("buckets read");
         if let Some(bucket) = buckets.get(index) {
-            {
-                let mut histogram = bucket.latency_ns.lock().expect("bucket histogram");
-                let _ = histogram.record(latency_ns);
+            if kind == CompletionKind::Success {
+                record_optional_histogram(&bucket.latency_ns, latency_ns);
+                record_optional_histogram(&bucket.service_time_ns, duration_to_ns(service_time));
+            } else {
+                record_optional_histogram(&bucket.failure_latency_ns, latency_ns);
             }
             match kind {
                 CompletionKind::Success => {
@@ -338,11 +431,33 @@ impl LoadMetricsAccumulator {
         let mut any = false;
         for index in bucket_range {
             if let Some(bucket) = buckets.get(index) {
-                let guard = bucket.latency_ns.lock().expect("bucket hist");
-                if !guard.is_empty() {
-                    merged.add(&*guard).expect("merge histograms");
+                if merge_optional_histogram(&mut merged, &bucket.latency_ns) {
                     any = true;
                 }
+            }
+        }
+        if any {
+            Some(merged)
+        } else {
+            None
+        }
+    }
+
+    fn merge_named_histogram_from_bucket_index(
+        &self,
+        min_index: usize,
+        which: BucketHistogram,
+    ) -> Option<Histogram<u64>> {
+        let buckets = self.buckets.read().expect("buckets read");
+        let mut merged = new_latency_histogram();
+        let mut any = false;
+        for bucket in buckets.iter().skip(min_index) {
+            let slot = match which {
+                BucketHistogram::ServiceTime => &bucket.service_time_ns,
+                BucketHistogram::FailureLatency => &bucket.failure_latency_ns,
+            };
+            if merge_optional_histogram(&mut merged, slot) {
+                any = true;
             }
         }
         if any {
@@ -376,9 +491,7 @@ impl LoadMetricsAccumulator {
             successful += bucket.successful.load(Ordering::Relaxed);
             failed += bucket.failed.load(Ordering::Relaxed);
             dropped += bucket.dropped.load(Ordering::Relaxed);
-            let guard = bucket.latency_ns.lock().expect("bucket hist");
-            if !guard.is_empty() {
-                merged.add(&*guard).expect("merge histograms");
+            if merge_optional_histogram(&mut merged, &bucket.latency_ns) {
                 histogram_non_empty = true;
             }
         }
@@ -491,12 +604,34 @@ fn update_atomic_max(cell: &AtomicU64, value: u64) {
     }
 }
 
+fn duration_to_ns(duration: Duration) -> u64 {
+    duration.as_nanos().min(u128::from(u64::MAX)) as u64
+}
+
+/// Value at `quantile` (clamped to `0.0..=1.0`); zero for an empty histogram.
+/// A non-finite quantile is treated as a mismatch and reads as the histogram maximum.
 fn duration_from_histogram_quantile(histogram: &Histogram<u64>, quantile: f64) -> Duration {
     if histogram.is_empty() {
         return Duration::ZERO;
     }
-    let nanoseconds = histogram.value_at_quantile(quantile);
+    if !quantile.is_finite() {
+        return Duration::from_nanos(histogram.max());
+    }
+    let nanoseconds = histogram.value_at_quantile(quantile.clamp(0.0, 1.0));
     Duration::from_nanos(nanoseconds)
+}
+
+#[derive(Clone, Copy)]
+enum BucketHistogram {
+    ServiceTime,
+    FailureLatency,
+}
+
+#[derive(Clone, Copy)]
+enum HistogramKind {
+    SuccessLatency,
+    ServiceTime,
+    FailureLatency,
 }
 
 /// Snapshot of load metrics (live or final): counters, HdrHistogram percentiles, windowed queries.
@@ -623,12 +758,17 @@ impl LoadMetrics {
         merged.failed as f64 / completed as f64
     }
 
-    /// Completed iterations per second since the load accumulator was created (wall clock).
+    /// Completed iterations (success + failure) per second of the run's window.
     ///
-    /// When a warmup phase completed, uses elapsed wall time since [`LoadMetricsAccumulator::set_warmup_end`].
+    /// The window starts when the load run starts (or when warmup ended, if the profile has a
+    /// warmup phase) and ends when the driver finished the profile and drained or aborted the open-model
+    /// iterations already dispatched. While the run is
+    /// still active it ends now. Reading the value long after the run stopped therefore no longer
+    /// dilutes it with idle time.
     pub fn throughput(&self) -> f64 {
+        let window_end = self.inner.throughput_window_end();
         if self.inner.use_global_aggregate_path(self.force_full_run) {
-            let elapsed = self.inner.epoch().elapsed();
+            let elapsed = window_end.saturating_duration_since(self.inner.epoch());
             if elapsed.is_zero() {
                 return 0.0;
             }
@@ -639,50 +779,121 @@ impl LoadMetrics {
         let origin = self
             .inner
             .steady_state_throughput_origin(self.force_full_run);
-        let elapsed = Instant::now().saturating_duration_since(origin);
+        let elapsed = window_end.saturating_duration_since(origin);
         if elapsed.is_zero() {
             return 0.0;
         }
         completed as f64 / elapsed.as_secs_f64()
     }
 
-    /// 50th-percentile (median) latency over the steady-state window.
+    /// 50th-percentile (median) latency of successful iterations over the steady-state window.
     pub fn p50(&self) -> Duration {
         self.percentile(0.5)
     }
 
-    /// 90th-percentile latency over the steady-state window.
+    /// 90th-percentile latency of successful iterations over the steady-state window.
     pub fn p90(&self) -> Duration {
         self.percentile(0.90)
     }
 
-    /// 95th-percentile latency over the steady-state window.
+    /// 95th-percentile latency of successful iterations over the steady-state window.
     pub fn p95(&self) -> Duration {
         self.percentile(0.95)
     }
 
-    /// 99th-percentile latency over the steady-state window.
+    /// 99th-percentile latency of successful iterations over the steady-state window.
     pub fn p99(&self) -> Duration {
         self.percentile(0.99)
     }
 
-    fn percentile(&self, quantile: f64) -> Duration {
-        if self.inner.use_global_aggregate_path(self.force_full_run) {
-            let guard = self
-                .inner
-                .global_latency_ns
-                .lock()
-                .expect("global histogram");
-            return duration_from_histogram_quantile(&guard, quantile);
-        }
-        let merged = self.merged_steady_buckets();
-        if !merged.histogram_non_empty {
-            return Duration::ZERO;
-        }
-        duration_from_histogram_quantile(&merged.histogram, quantile)
+    /// 99.9th-percentile latency of successful iterations over the steady-state window.
+    ///
+    /// Needs on the order of 1 000+ successful iterations to mean much; below that it is close to
+    /// [`Self::max_latency`].
+    pub fn p999(&self) -> Duration {
+        self.percentile(0.999)
     }
 
-    /// Minimum observed latency over the steady-state window (or global if no warmup).
+    /// Latency at `quantile` over the steady-state window, where `quantile` is a fraction in
+    /// `0.0..=1.0` (`0.5` is the median, `0.999` is p99.9). Values outside the range are clamped.
+    /// A non-finite quantile reads as the histogram maximum.
+    ///
+    /// Covers successful iterations only. Open-model latency is measured from each arrival's
+    /// scheduled time, so time spent waiting for a free worker counts for recorded iterations.
+    /// Dropped arrivals under the default `SaturationPolicy::Drop` are not sampled.
+    /// See [`Self::service_time_quantile`] for work time alone and
+    /// [`Self::failure_latency_quantile`] for failed iterations.
+    pub fn quantile(&self, quantile: f64) -> Duration {
+        self.percentile(quantile)
+    }
+
+    /// Service time (work start to completion, excluding any wait for a worker) of successful
+    /// iterations at `quantile` (fraction in `0.0..=1.0`), over the same steady-state window as
+    /// [`Self::p99`].
+    pub fn service_time_quantile(&self, quantile: f64) -> Duration {
+        self.quantile_for(quantile, HistogramKind::ServiceTime)
+    }
+
+    /// Latency of **failed** iterations at `quantile` (fraction in `0.0..=1.0`), over the same
+    /// steady-state window as [`Self::p99`]. Zero when nothing failed.
+    pub fn failure_latency_quantile(&self, quantile: f64) -> Duration {
+        self.quantile_for(quantile, HistogramKind::FailureLatency)
+    }
+
+    fn percentile(&self, quantile: f64) -> Duration {
+        self.quantile_for(quantile, HistogramKind::SuccessLatency)
+    }
+
+    fn steady_named_quantile(&self, quantile: f64, which: BucketHistogram) -> Duration {
+        let min_index = self.inner.steady_bucket_start_index(self.force_full_run);
+        match self
+            .inner
+            .merge_named_histogram_from_bucket_index(min_index, which)
+        {
+            Some(histogram) => duration_from_histogram_quantile(&histogram, quantile),
+            None => Duration::ZERO,
+        }
+    }
+
+    fn quantile_for(&self, quantile: f64, kind: HistogramKind) -> Duration {
+        if self.inner.use_global_aggregate_path(self.force_full_run) {
+            let guard = match kind {
+                HistogramKind::SuccessLatency => self
+                    .inner
+                    .global_latency_ns
+                    .lock()
+                    .expect("global histogram"),
+                HistogramKind::ServiceTime => self
+                    .inner
+                    .service_time_ns
+                    .lock()
+                    .expect("service histogram"),
+                HistogramKind::FailureLatency => self
+                    .inner
+                    .failure_latency_ns
+                    .lock()
+                    .expect("failure histogram"),
+            };
+            return duration_from_histogram_quantile(&guard, quantile);
+        }
+        match kind {
+            HistogramKind::SuccessLatency => {
+                let merged = self.merged_steady_buckets();
+                if !merged.histogram_non_empty {
+                    return Duration::ZERO;
+                }
+                duration_from_histogram_quantile(&merged.histogram, quantile)
+            }
+            HistogramKind::ServiceTime => {
+                self.steady_named_quantile(quantile, BucketHistogram::ServiceTime)
+            }
+            HistogramKind::FailureLatency => {
+                self.steady_named_quantile(quantile, BucketHistogram::FailureLatency)
+            }
+        }
+    }
+
+    /// Minimum latency of successful iterations over the steady-state window (or global if no warmup).
     pub fn min_latency(&self) -> Duration {
         if self.inner.use_global_aggregate_path(self.force_full_run) {
             let min_ns = self.inner.min_latency_ns.load(Ordering::Relaxed);
@@ -699,7 +910,7 @@ impl LoadMetrics {
         Duration::from_nanos(min_ns)
     }
 
-    /// Maximum observed latency over the steady-state window (or global if no warmup).
+    /// Maximum latency of successful iterations over the steady-state window (or global if no warmup).
     pub fn max_latency(&self) -> Duration {
         if self.inner.use_global_aggregate_path(self.force_full_run) {
             return Duration::from_nanos(self.inner.max_latency_ns.load(Ordering::Relaxed));
@@ -721,7 +932,7 @@ impl LoadMetrics {
         fail as f64 / completed as f64
     }
 
-    /// 99th-percentile latency for the given time window (bucket-aligned histogram merge).
+    /// 99th-percentile latency of successful iterations in the given time window (bucket-aligned histogram merge).
     pub fn p99_during(&self, window: &Range<Instant>) -> Duration {
         match self.inner.merge_window_histogram(window) {
             Some(histogram) => duration_from_histogram_quantile(&histogram, 0.99),
@@ -729,7 +940,7 @@ impl LoadMetrics {
         }
     }
 
-    /// p99 over all iterations completed at or after `instant` (bucket-aligned).
+    /// p99 latency of successful iterations completed at or after `instant` (bucket-aligned).
     pub fn p99_after(&self, instant: Instant) -> Duration {
         let index = self.inner.bucket_index(instant);
         match self.inner.merge_from_bucket_index(index) {

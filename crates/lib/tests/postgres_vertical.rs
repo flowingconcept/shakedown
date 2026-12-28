@@ -6,7 +6,7 @@
 //! With Docker available:
 //!
 //! ```text
-//! cargo test -p shakedown --features postgres postgres_vertical -- --ignored
+//! cargo test -p shakedown-rs --features postgres postgres_vertical -- --ignored
 //! ```
 
 use shakedown::{
@@ -15,7 +15,7 @@ use shakedown::{
 use tokio_postgres::NoTls;
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features postgres postgres_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features postgres postgres_vertical -- --ignored"]
 async fn postgres_provisions_and_sets_bindings() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::Postgres(

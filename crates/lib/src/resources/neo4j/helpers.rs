@@ -1,4 +1,7 @@
-//! Neo4j typed helpers — [`Neo4jHelpers`] for scenario-scoped databases (`neo4j` feature).
+//! Neo4j typed helpers — [`Neo4jHelpers`] for the scenario binding (`neo4j` feature).
+//!
+//! Community bindings share the `neo4j` database and isolate graph data with
+//! [`crate::resources::Neo4jBindings::namespace`]. Enterprise bindings use a per-scenario database.
 
 use neo4rs::{
     query, BoltBoolean, BoltFloat, BoltInteger, BoltNull, BoltString, BoltType, ConfigBuilder,
@@ -9,7 +12,27 @@ use crate::error::named_binding::not_provisioned_named_binding;
 use crate::error::{AssertionError, InfrastructureError, ScenarioError, ShakedownError};
 use crate::helper_prelude::map_backend_error;
 use crate::lifecycle::{Context, DEFAULT_RESOURCE_BINDING_NAME};
+use crate::resources::neo4j::NEO4J_NAMESPACE_PROPERTY;
 use crate::resources::Neo4jBindings;
+
+fn property_match_clause(
+    node: &str,
+    object: &serde_json::Map<String, serde_json::Value>,
+    prefix: &str,
+    param_pairs: &mut Vec<(String, serde_json::Value)>,
+) -> Result<String, ShakedownError> {
+    if object.is_empty() {
+        return Ok("true".to_string());
+    }
+    let mut parts = Vec::new();
+    for (index, (key, value)) in object.iter().enumerate() {
+        let key_token = sanitize_cypher_token(key.as_str())?;
+        let param_name = format!("{prefix}{index}");
+        parts.push(format!("{node}.`{key_token}` = ${param_name}"));
+        param_pairs.push((param_name, value.clone()));
+    }
+    Ok(parts.join(" AND "))
+}
 
 fn sanitize_cypher_token(token: &str) -> Result<String, ShakedownError> {
     if token.is_empty()
@@ -105,11 +128,35 @@ impl<'ctx> Neo4jHelpers<'ctx> {
             })
     }
 
+    /// Answers the Community namespace for this binding, or an empty string on Enterprise.
+    pub fn namespace(&self) -> Result<&str, ShakedownError> {
+        Ok(self.neo4j_bindings()?.namespace())
+    }
+
+    fn bind_query(
+        &self,
+        query_text: &str,
+        parameters: &[(&str, serde_json::Value)],
+    ) -> Result<neo4rs::Query, ShakedownError> {
+        let neo4j_bindings = self.neo4j_bindings()?;
+        let mut built = query(query_text);
+        for (name, value) in parameters {
+            built = built.param(name, json_value_to_bolt(value)?);
+        }
+        built = built.param("shakedown_namespace", neo4j_bindings.namespace());
+        Ok(built)
+    }
+
     /// Run a write Cypher statement with named parameters (`$key` in Cypher matches `key` here).
     ///
     /// Supported parameter value types: null, bool, integer (i64), float (f64), string.
     /// Arrays and nested objects are not yet supported — pass them as separate parameters or
     /// serialise to a JSON string if the server-side Cypher can parse it.
+    ///
+    /// On Community, `$shakedown_namespace` is bound to this binding's namespace (replacing a
+    /// caller parameter of that name), but the query is sent unchanged. Stamp the property on
+    /// nodes and relationships you create, and filter on it in reads, for example
+    /// `CREATE (n:Person {name: $name, shakedown_namespace: $shakedown_namespace})`.
     pub async fn execute_cypher(
         &self,
         query_text: &str,
@@ -117,10 +164,7 @@ impl<'ctx> Neo4jHelpers<'ctx> {
     ) -> Result<(), ShakedownError> {
         let neo4j_bindings = self.neo4j_bindings()?;
         let graph = graph_for_bindings(neo4j_bindings).await?;
-        let mut built = query(query_text);
-        for (name, value) in parameters {
-            built = built.param(name, json_value_to_bolt(value)?);
-        }
+        let built = self.bind_query(query_text, parameters)?;
         graph.run(built).await.map_err(map_backend_error)
     }
 
@@ -129,6 +173,11 @@ impl<'ctx> Neo4jHelpers<'ctx> {
     /// Supported parameter value types: null, bool, integer (i64), float (f64), string.
     /// Arrays and nested objects are not yet supported — pass them as separate parameters or
     /// serialise to a JSON string if the server-side Cypher can parse it.
+    ///
+    /// On Community, `$shakedown_namespace` is bound to this binding's namespace (replacing a
+    /// caller parameter of that name), but the query is sent unchanged. Stamp the property on
+    /// nodes and relationships you create, and filter on it in reads, for example
+    /// `CREATE (n:Person {name: $name, shakedown_namespace: $shakedown_namespace})`.
     pub async fn query_cypher(
         &self,
         query_text: &str,
@@ -136,16 +185,124 @@ impl<'ctx> Neo4jHelpers<'ctx> {
     ) -> Result<Vec<Row>, ShakedownError> {
         let neo4j_bindings = self.neo4j_bindings()?;
         let graph = graph_for_bindings(neo4j_bindings).await?;
-        let mut built = query(query_text);
-        for (name, value) in parameters {
-            built = built.param(name, json_value_to_bolt(value)?);
-        }
+        let built = self.bind_query(query_text, parameters)?;
         let mut stream = graph.execute(built).await.map_err(map_backend_error)?;
         let mut rows = Vec::new();
         while let Some(row) = stream.next().await.map_err(map_backend_error)? {
             rows.push(row);
         }
         Ok(rows)
+    }
+
+    /// Create a node with `label` and `properties`, stamping the Community namespace.
+    ///
+    /// On Community, the node receives the `ShakedownGraph` label and `shakedown_namespace` from
+    /// this binding. Teardown deletes `ShakedownGraph` nodes first through the namespace index,
+    /// then sweeps any remaining stamped relationships and nodes written without the helper
+    /// label. On Enterprise the scenario database is the isolation boundary.
+    pub async fn create_node(
+        &self,
+        label: &str,
+        properties: serde_json::Value,
+    ) -> Result<(), ShakedownError> {
+        let label_token = sanitize_cypher_token(label)?;
+        let object = properties.as_object().ok_or_else(|| {
+            ShakedownError::Scenario(ScenarioError::Assertion(AssertionError::Unspecified {
+                detail: "create_node: properties must be a JSON object".to_string(),
+            }))
+        })?;
+        let mut assignments = Vec::new();
+        let mut param_pairs: Vec<(String, serde_json::Value)> = Vec::new();
+        for (index, (key, value)) in object.iter().enumerate() {
+            let key_token = sanitize_cypher_token(key.as_str())?;
+            let param_name = format!("p{index}");
+            assignments.push(format!("`{key_token}`: ${param_name}"));
+            param_pairs.push((param_name, value.clone()));
+        }
+        if !self.namespace()?.is_empty() {
+            assignments.push(format!(
+                "`{NEO4J_NAMESPACE_PROPERTY}`: $shakedown_namespace"
+            ));
+        }
+        let labels = if self.namespace()?.is_empty() {
+            label_token.clone()
+        } else {
+            format!("ShakedownGraph:{label_token}")
+        };
+        let cypher = format!("CREATE (n:{labels} {{ {} }})", assignments.join(", "));
+        let param_refs: Vec<(&str, serde_json::Value)> = param_pairs
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.clone()))
+            .collect();
+        self.execute_cypher(cypher.as_str(), &param_refs).await
+    }
+
+    /// Create a relationship between two nodes that match `from_properties` and `to_properties`.
+    ///
+    /// On Community both endpoint matches and the new relationship are stamped with this
+    /// binding's namespace.
+    pub async fn create_relationship(
+        &self,
+        from_label: &str,
+        from_properties: serde_json::Value,
+        relationship_type: &str,
+        to_label: &str,
+        to_properties: serde_json::Value,
+        relationship_properties: serde_json::Value,
+    ) -> Result<(), ShakedownError> {
+        let from_token = sanitize_cypher_token(from_label)?;
+        let to_token = sanitize_cypher_token(to_label)?;
+        let type_token = sanitize_cypher_token(relationship_type)?;
+        let from_object = from_properties.as_object().ok_or_else(|| {
+            ShakedownError::Scenario(ScenarioError::Assertion(AssertionError::Unspecified {
+                detail: "create_relationship: from_properties must be a JSON object".to_string(),
+            }))
+        })?;
+        let to_object = to_properties.as_object().ok_or_else(|| {
+            ShakedownError::Scenario(ScenarioError::Assertion(AssertionError::Unspecified {
+                detail: "create_relationship: to_properties must be a JSON object".to_string(),
+            }))
+        })?;
+        let rel_object = relationship_properties.as_object().ok_or_else(|| {
+            ShakedownError::Scenario(ScenarioError::Assertion(AssertionError::Unspecified {
+                detail: "create_relationship: relationship_properties must be a JSON object"
+                    .to_string(),
+            }))
+        })?;
+        let mut param_pairs: Vec<(String, serde_json::Value)> = Vec::new();
+        let from_where = property_match_clause("a", from_object, "f", &mut param_pairs)?;
+        let to_where = property_match_clause("b", to_object, "t", &mut param_pairs)?;
+        let mut rel_assignments = Vec::new();
+        for (index, (key, value)) in rel_object.iter().enumerate() {
+            let key_token = sanitize_cypher_token(key.as_str())?;
+            let param_name = format!("r{index}");
+            rel_assignments.push(format!("`{key_token}`: ${param_name}"));
+            param_pairs.push((param_name, value.clone()));
+        }
+        let namespace = self.namespace()?.to_string();
+        let namespace_match = if namespace.is_empty() {
+            String::new()
+        } else {
+            format!(" AND a.`{NEO4J_NAMESPACE_PROPERTY}` = $shakedown_namespace AND b.`{NEO4J_NAMESPACE_PROPERTY}` = $shakedown_namespace")
+        };
+        if !namespace.is_empty() {
+            rel_assignments.push(format!(
+                "`{NEO4J_NAMESPACE_PROPERTY}`: $shakedown_namespace"
+            ));
+        }
+        let rel_map = if rel_assignments.is_empty() {
+            String::new()
+        } else {
+            format!(" {{ {} }}", rel_assignments.join(", "))
+        };
+        let cypher = format!(
+            "MATCH (a:{from_token}), (b:{to_token}) WHERE {from_where} AND {to_where}{namespace_match} CREATE (a)-[r:`{type_token}`{rel_map}]->(b)"
+        );
+        let param_refs: Vec<(&str, serde_json::Value)> = param_pairs
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.clone()))
+            .collect();
+        self.execute_cypher(cypher.as_str(), &param_refs).await
     }
 
     /// Assert at least one node with label `label` matches all entries in `properties` (AND).
@@ -167,6 +324,12 @@ impl<'ctx> Neo4jHelpers<'ctx> {
             let param_name = format!("p{index}");
             where_parts.push(format!("n.`{key_token}` = ${param_name}"));
             param_pairs.push((param_name, value.clone()));
+        }
+        let namespace = self.namespace()?.to_string();
+        if !namespace.is_empty() {
+            where_parts.push(format!(
+                "n.`{NEO4J_NAMESPACE_PROPERTY}` = $shakedown_namespace"
+            ));
         }
         let where_clause = if where_parts.is_empty() {
             String::new()
@@ -208,6 +371,12 @@ impl<'ctx> Neo4jHelpers<'ctx> {
             let param_name = format!("p{index}");
             where_parts.push(format!("r.`{key_token}` = ${param_name}"));
             param_pairs.push((param_name, value.clone()));
+        }
+        let namespace = self.namespace()?.to_string();
+        if !namespace.is_empty() {
+            where_parts.push(format!(
+                "r.`{NEO4J_NAMESPACE_PROPERTY}` = $shakedown_namespace"
+            ));
         }
         let where_clause = if where_parts.is_empty() {
             String::new()

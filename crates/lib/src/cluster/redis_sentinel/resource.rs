@@ -33,7 +33,7 @@ const DEFAULT_IMAGE_TAG: &str = "7";
 const DEFAULT_MASTER_NAME: &str = "mymaster";
 const REDIS_NODE_COUNT: usize = 3;
 const SENTINEL_COUNT: usize = 3;
-const PROVISION_TIMEOUT: Duration = Duration::from_secs(60);
+const PROVISION_TIMEOUT: Duration = Duration::from_secs(180);
 
 #[allow(clippy::large_enum_variant)]
 enum SuiteRedisSentinelState {

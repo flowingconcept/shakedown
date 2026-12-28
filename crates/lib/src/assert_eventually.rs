@@ -17,7 +17,7 @@ use crate::lifecycle::Context;
 /// The closure must be [`Fn`] — use `Arc<Mutex<_>>` inside the async block if you need
 /// mutable state across attempts.
 ///
-/// While [`run_scenario`] is executing the scenario body (run phase), failed attempts are appended
+/// While [`run_scenario`](crate::run_scenario) is executing the scenario body (run phase), failed attempts are appended
 /// to the [`crate::EventLog`] when `context` has a run-phase event sender — pass the same
 /// [`Context`] you receive in your scenario so polling attempts show up on the failure timeline
 /// alongside other scenario events.

@@ -1,11 +1,11 @@
 //! TimescaleDB helpers: hypertable creation and `assert_hypertable_exists` (Docker).
 //!
 //! ```text
-//! cargo test -p shakedown --features timescaledb --test helpers_timescaledb -- --ignored
+//! cargo test -p shakedown-rs --features timescaledb --test helpers_timescaledb -- --ignored
 //! ```
 
 #[shakedown::test(resources = [Timescaledb])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features timescaledb --test helpers_timescaledb -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features timescaledb --test helpers_timescaledb -- --ignored"]
 async fn timescaledb_helpers_hypertable_round_trip(ctx: &mut shakedown::Context) {
     ctx.timescaledb()
         .expect("timescaledb helpers")

@@ -187,8 +187,8 @@ pub enum Error {
 /// the scenario [`crate::event::EventLog`] without `unsafe` pointers to caller-owned memory.
 ///
 /// Constructed by Shakedown with [`FaultHandle::new`]; before the run phase,
-/// [`FaultHandle::set_event_sender`] wires the sender half of an `mpsc` pair. Shakedown drains the
-/// receiver into the log after the scenario body. [`crate::lifecycle::Context::clear_fault_handle`]
+/// `FaultHandle::set_event_sender` wires the sender half of an `mpsc` pair. Shakedown drains the
+/// receiver into the log after the scenario body. `crate::lifecycle::Context::clear_fault_handle`
 /// drops the handle at teardown.
 #[cfg_attr(docsrs, doc(cfg(feature = "fault-injection")))]
 #[derive(Debug)]
@@ -378,7 +378,7 @@ mod tests {
     use std::sync::mpsc::sync_channel;
 
     // These tests compile only with `fault-injection`; run via
-    // `cargo test -p shakedown --features fault-injection` or `--all-features`.
+    // `cargo test -p shakedown-rs --features fault-injection` or `--all-features`.
 
     #[test]
     fn push_fault_event_delivers_when_sender_set() {

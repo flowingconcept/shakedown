@@ -18,30 +18,150 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      - name: Format
-        run: cargo fmt --all -- --check
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
 
-      - name: Clippy
-        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Format
+        run: just fmt-check
+
+      - name: Clippy (default features)
+        run: just clippy
+
+      - name: Clippy (live diagnostics)
+        run: just clippy-diagnostics
 
       - name: Check
-        run: cargo check --workspace --all-features
-
-      - name: Doc (docs.rs surface)
-        run: cargo doc --all-features -p shakedown --no-deps
+        run: just check-all-features
 
       - name: Test macros (trybuild)
-        run: cargo test -p shakedown-macros
+        run: just test-macros
 
       - name: Test (services feature, no Docker)
-        run: cargo test --features services -p shakedown
+        run: cargo test --features services -p shakedown-rs
+
+      - name: Test (load feature, no Docker)
+        run: cargo test --features load -p shakedown-rs --lib --test load_handle --test load_performance
+
+      - name: Test (neo4j unit tests, no Docker)
+        run: just test-neo4j-lib
 
       - name: Kafka + mock service + whoami integration (Docker)
         run: >-
-          cargo test -p shakedown --features kafka,services
+          cargo test -p shakedown-rs --features kafka,services
           --test services_kafka_mock_service_whoami -- --ignored --test-threads=1
 
       - name: Postgres + multi-service integration (Docker)
         run: >-
-          cargo test -p shakedown --features postgres,services
+          cargo test -p shakedown-rs --features postgres,services
           --test services_multi_postgres_whoami -- --ignored --test-threads=1
+
+      - name: Neo4j Community isolation (Docker)
+        run: >-
+          cargo test -p shakedown-rs --features neo4j
+          --test neo4j_vertical --test helpers_neo4j --test neo4j_community_isolation
+          -- --ignored --test-threads=1
+
+  clippy-all-features:
+    name: Clippy (all features)
+    runs-on: ubuntu-latest
+    env:
+      # `--all-features` links duckdb, rdkafka/openssl, aws-lc, etc. Parallel linking OOMs the
+      # 7GB ubuntu-latest runner; cap jobs and add swap below.
+      CARGO_BUILD_JOBS: 2
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Add swap (linker headroom)
+        run: |
+          if sudo swapon --show=NAME --noheadings | grep -qx /swapfile; then
+            sudo swapoff /swapfile
+          fi
+          sudo fallocate -l 8G /swapfile
+          sudo chmod 600 /swapfile
+          sudo mkswap /swapfile
+          sudo swapon /swapfile
+          free -h
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: clippy-all-features
+
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - name: Clippy (all features)
+        run: just clippy-all-features
+
+  docs:
+    name: Doc (docs.rs surface, warnings are errors)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install nightly toolchain
+        uses: dtolnay/rust-toolchain@nightly
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: docs
+
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      # rust-toolchain.toml pins "stable"; `just doc` passes +nightly for --cfg docsrs.
+      - name: Doc (docs.rs surface, warnings are errors)
+        run: just doc
+
+  msrv:
+    name: MSRV (Rust 1.88)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust 1.88
+        uses: dtolnay/rust-toolchain@1.88
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: msrv
+
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      # rust-toolchain.toml pins "stable"; `just msrv` passes +1.88.
+      - name: Check (all features) on the MSRV toolchain
+        run: just msrv
+
+  package:
+    name: Package (crates.io dry run)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: package
+
+      - name: Install just
+        uses: taiki-e/install-action@v2
+        with:
+          tool: just
+
+      - name: Package and verify
+        run: just package

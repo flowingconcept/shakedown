@@ -3,18 +3,18 @@
 //! Built with `--features neo4j`. **`#[ignore]`** unless `--ignored`.
 //!
 //! ```text
-//! cargo test -p shakedown --features neo4j --test helpers_neo4j -- --ignored
+//! cargo test -p shakedown-rs --features neo4j --test helpers_neo4j -- --ignored
 //! ```
 
 use serde_json::json;
 
 #[shakedown::test(resources = [Neo4j])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features neo4j --test helpers_neo4j -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features neo4j --test helpers_neo4j -- --ignored"]
 async fn neo4j_helpers_create_then_assert(ctx: &mut shakedown::Context) {
     ctx.neo4j()
         .expect("neo4j helpers")
         .execute_cypher(
-            "CREATE (p:Person { name: $name, role: $role })",
+            "CREATE (p:Person { name: $name, role: $role, shakedown_namespace: $shakedown_namespace })",
             &[("name", json!("Ada")), ("role", json!("engineer"))],
         )
         .await
@@ -22,14 +22,14 @@ async fn neo4j_helpers_create_then_assert(ctx: &mut shakedown::Context) {
     ctx.neo4j()
         .expect("neo4j helpers")
         .execute_cypher(
-            "CREATE (p:Person { name: $name })",
+            "CREATE (p:Person { name: $name, shakedown_namespace: $shakedown_namespace })",
             &[("name", json!("Bob"))],
         )
         .await
         .expect("second person");
     ctx.neo4j().expect("neo4j helpers")
         .execute_cypher(
-            "MATCH (a:Person { name: $a }), (b:Person { name: $b }) CREATE (a)-[r:KNOWS { since: $since }]->(b)",
+            "MATCH (a:Person { name: $a, shakedown_namespace: $shakedown_namespace }), (b:Person { name: $b, shakedown_namespace: $shakedown_namespace }) CREATE (a)-[r:KNOWS { since: $since, shakedown_namespace: $shakedown_namespace }]->(b)",
             &[
                 ("a", json!("Ada")),
                 ("b", json!("Bob")),
@@ -42,7 +42,7 @@ async fn neo4j_helpers_create_then_assert(ctx: &mut shakedown::Context) {
         .neo4j()
         .expect("neo4j helpers")
         .query_cypher(
-            "MATCH (p:Person { name: $name }) RETURN p.name AS name LIMIT 1",
+            "MATCH (p:Person { name: $name, shakedown_namespace: $shakedown_namespace }) RETURN p.name AS name LIMIT 1",
             &[("name", json!("Ada"))],
         )
         .await
@@ -60,4 +60,14 @@ async fn neo4j_helpers_create_then_assert(ctx: &mut shakedown::Context) {
         .assert_relationship_exists("KNOWS", json!({ "since": 2024 }))
         .await
         .expect("assert_relationship_exists");
+    ctx.neo4j()
+        .expect("neo4j helpers")
+        .create_node("HelperStamp", json!({ "name": "stamped" }))
+        .await
+        .expect("create_node stamps the Community namespace");
+    ctx.neo4j()
+        .expect("neo4j helpers")
+        .assert_node_exists("HelperStamp", json!({ "name": "stamped" }))
+        .await
+        .expect("stamped helper node");
 }

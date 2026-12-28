@@ -1,9 +1,9 @@
 # Shakedown
 
-[![CI](https://github.com/sebastianconcept/shakedown/actions/workflows/ci.yml/badge.svg)](https://github.com/sebastianconcept/shakedown/actions)
+[![CI](https://github.com/flowingconcept/shakedown/actions/workflows/ci.yml/badge.svg)](https://github.com/flowingconcept/shakedown/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Not published.** `shakedown` 0.1.0 and `shakedown-macros` 0.1.0 are not on crates.io. This tree does not publish them.
+**Not published.** `shakedown-rs` 0.1.0 and `shakedown-macros` 0.1.0 are not on crates.io. This tree does not publish them.
 
 **A harness that produces the evidence your team can replay.** Shakedown is a Rust library for realistic system and integration testing. Declare scenarios with `#[shakedown::test]` against real databases, message buses, and other dependencies where it matters, with enough structure to separate product bugs from flaky harness setup. Start without Docker (`sqlite`, mocks); opt into container-backed stacks via Cargo features when you need them.
 
@@ -19,11 +19,13 @@
 
 ## Quick start (no Docker)
 
-Add `shakedown` with the `sqlite` feature (in-memory SQLite per scenario). You also need a Tokio test runtime.
+Add `shakedown-rs` with the `sqlite` feature (in-memory SQLite per scenario). You also need a Tokio test runtime.
+
+**Package vs crate name:** the package is `shakedown-rs` (the `shakedown` name on crates.io belongs to an unrelated project), but its library crate is still named `shakedown`. Code keeps using `use shakedown::…` and `#[shakedown::test]`.
 
 ```toml
 [dev-dependencies]
-shakedown = { version = "0.1", features = ["sqlite"] }
+shakedown-rs = { version = "0.1", features = ["sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
@@ -103,7 +105,7 @@ Neither `cargo test` nor nextest runs `#[ignore]` tests unless you ask (`--inclu
 
 ## Going further
 
-- [API reference on docs.rs](https://docs.rs/shakedown): types and modules (empty until a publish; 0.1.0 is not published)
+- [API reference on docs.rs](https://docs.rs/shakedown-rs): types and modules (empty until a publish; 0.1.0 is not published)
 - Walkthrough: this README, until a guide exists. `https://shakedown.dev/guide` is a coming-soon page.
 - [Operator docs](crates/lib/README.md): features, CI, day-to-day workspace commands
 - [In-repo example](crates/examples/examples/service_with_mock.rs): Postgres + Kafka + mock + service under test (Docker)
@@ -120,7 +122,7 @@ Until **1.0**, this crate follows Cargo’s `0.x` semver: minor versions may add
 
 | Path | Role |
 |------|------|
-| `crates/lib` | `shakedown` library crate |
+| `crates/lib` | package `shakedown-rs`, library crate `shakedown` |
 | `crates/macros` | `#[shakedown::test]` and related procedural macros |
 | `crates/examples` | Runnable adoption scenarios (not published to crates.io) |
 

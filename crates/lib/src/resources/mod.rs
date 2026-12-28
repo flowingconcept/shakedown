@@ -39,7 +39,8 @@ use std::fmt;
 /// ```
 ///
 /// Prefix-based resources return new Bindings with a derived sub-prefix — **no I/O**.
-/// Entity-based resources provision a real database or bucket (I/O).
+/// Entity-based resources provision a real database or bucket (I/O). Community Neo4j
+/// isolate deepens the harness namespace with no I/O; Enterprise Neo4j isolate creates a database.
 pub trait Isolatable: Sized {
     /// Create a named sub-context of this Bindings.
     ///
@@ -424,7 +425,7 @@ pub enum BuiltinResource {
     Nats(NatsResource),
 
     #[cfg(feature = "neo4j")]
-    /// Docker-backed Neo4j 5.x (suite-shared server; per-scenario database on Enterprise).
+    /// Docker-backed Neo4j 5.x (suite-shared server; Community namespace isolation by default, per-scenario database on opt-in Enterprise).
     Neo4j(Neo4jResource),
 
     #[cfg(feature = "elasticsearch")]
@@ -890,7 +891,7 @@ impl KafkaBindings {
     /// transactional outbox pattern):
     ///
     /// ```rust,no_run
-    /// use shakedown::rdkafka::producer::FutureProducer;
+    /// use rdkafka::producer::FutureProducer;
     /// # fn example(bindings: &shakedown::KafkaBindings) {
     /// let producer: FutureProducer = bindings
     ///     .client_config()
@@ -1394,7 +1395,7 @@ impl Isolatable for RedisBindings {
 
 /// Redis Sentinel discovery endpoints plus primary URL (`redis-sentinel` feature).
 ///
-/// Populated when [`BuiltinResource::RedisSentinel`] provisions the suite. [`connection_url`] is the
+/// Populated when [`BuiltinResource::RedisSentinel`] provisions the suite. [`connection_url`](Self::connection_url) is the
 /// current primary (same wire URL [`RedisHelpers`](crate::resources::redis::RedisHelpers) use via
 /// [`crate::lifecycle::Context::redis_bindings`]).
 #[cfg(feature = "redis-sentinel")]
@@ -1534,10 +1535,28 @@ impl Isolatable for NatsBindings {
     }
 }
 
-/// Bolt/HTTP connection details and scenario-isolated Neo4j database name (`neo4j` feature).
+/// How a provisioned Neo4j resource isolates one scenario's graph (`neo4j` feature).
+///
+/// Community shares the `neo4j` database and stamps [`NEO4J_NAMESPACE_PROPERTY`](neo4j::NEO4J_NAMESPACE_PROPERTY).
+/// Enterprise gives the scenario its own database.
+#[cfg(feature = "neo4j")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Neo4jIsolation {
+    /// Shared Community database; graph data carries this namespace.
+    Community {
+        /// Harness-owned namespace stamped on nodes and relationships.
+        namespace: String,
+    },
+    /// Per-scenario Enterprise database.
+    Enterprise,
+}
+
+/// Bolt/HTTP connection details and the scenario's Neo4j isolation (`neo4j` feature).
 ///
 /// Filled from [`ResourceHandle::metadata`] by the lifecycle; read from
 /// [`crate::lifecycle::Context::neo4j_bindings`] after provision.
+/// Community scenarios share the `neo4j` database and isolate graph data with
+/// [`Neo4jIsolation::Community`]. Enterprise opt-in gives each scenario its own [`Self::database`].
 #[cfg(feature = "neo4j")]
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Neo4jBindings {
@@ -1555,18 +1574,83 @@ pub struct Neo4jBindings {
     pub username: String,
     /// Password for `username`.
     pub password: String,
-    /// Scenario-isolated database name (multi-database Enterprise).
+    /// Database for this scenario: its own database on Enterprise (opt-in), or the shared
+    /// `neo4j` database on Community (the default).
     pub database: String,
+    /// Isolation mode for this scenario: a Community namespace, or an Enterprise database.
+    pub isolation: Neo4jIsolation,
 }
 
-/// Implementation of [`Isolatable`] for [`Neo4jBindings`] (provisions a new database via Cypher — I/O).
+#[cfg(feature = "neo4j")]
+impl Neo4jBindings {
+    /// Answers the Community namespace, or an empty string on Enterprise.
+    pub fn namespace(&self) -> &str {
+        match &self.isolation {
+            Neo4jIsolation::Community { namespace } => namespace.as_str(),
+            Neo4jIsolation::Enterprise => "",
+        }
+    }
+
+    /// Answers whether this binding uses a per-scenario Enterprise database.
+    pub fn is_enterprise(&self) -> bool {
+        matches!(self.isolation, Neo4jIsolation::Enterprise)
+    }
+}
+
+/// Answers the isolation mode encoded in Neo4j handle metadata, or `None` when it is missing
+/// or inconsistent.
+#[cfg(feature = "neo4j")]
+pub(crate) fn neo4j_isolation_from_metadata(
+    namespace: &str,
+    enterprise_database: Option<bool>,
+    isolation: Option<&str>,
+) -> Option<Neo4jIsolation> {
+    match isolation {
+        Some("community") if !namespace.is_empty() && enterprise_database != Some(true) => {
+            Some(Neo4jIsolation::Community {
+                namespace: namespace.to_string(),
+            })
+        }
+        Some("enterprise") if namespace.is_empty() && enterprise_database != Some(false) => {
+            Some(Neo4jIsolation::Enterprise)
+        }
+        None => match enterprise_database {
+            Some(false) if !namespace.is_empty() => Some(Neo4jIsolation::Community {
+                namespace: namespace.to_string(),
+            }),
+            Some(true) if namespace.is_empty() => Some(Neo4jIsolation::Enterprise),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Implementation of [`Isolatable`] for [`Neo4jBindings`].
 #[cfg(feature = "neo4j")]
 impl Isolatable for Neo4jBindings {
-    /// Provision a new Neo4j database named `name` using `CREATE DATABASE … WAIT`.
-    ///
-    /// Requires Neo4j Enterprise edition (which is the default image tag). The database is
-    /// cleaned up when the suite container tears down.
+    /// Community deepens [`Self::namespace`] with no I/O. Enterprise provisions a new database
+    /// named `name` using `CREATE DATABASE … WAIT`.
     async fn isolate(&self, name: &str) -> Result<Self, InfrastructureError> {
+        if let Neo4jIsolation::Community { namespace } = &self.isolation {
+            let suffix = sanitize_resource_namespace(name, 63);
+            return Ok(Neo4jBindings {
+                bolt_url: self.bolt_url.clone(),
+                http_url: self.http_url.clone(),
+                host: self.host.clone(),
+                port: self.port,
+                http_port: self.http_port,
+                username: self.username.clone(),
+                password: self.password.clone(),
+                database: self.database.clone(),
+                isolation: Neo4jIsolation::Community {
+                    namespace: format!(
+                        "{}{}{suffix}",
+                        namespace,
+                        neo4j::COMMUNITY_ISOLATE_DELIMITER
+                    ),
+                },
+            });
+        }
         use neo4rs::query;
         let system_graph = neo4j::graph_system(&self.host, self.port).await?;
         let cypher = format!("CREATE DATABASE `{name}` WAIT");
@@ -1594,6 +1678,7 @@ impl Isolatable for Neo4jBindings {
             username: self.username.clone(),
             password: self.password.clone(),
             database: name.to_string(),
+            isolation: Neo4jIsolation::Enterprise,
         })
     }
 }
@@ -2220,6 +2305,61 @@ mod tests {
         assert_eq!(
             super::sanitize_neo4j_database_name(""),
             "shakedown-scenario"
+        );
+    }
+
+    #[cfg(feature = "neo4j")]
+    #[tokio::test]
+    async fn community_neo4j_isolate_deepens_namespace_without_io() {
+        // Given Community Neo4j bindings on the shared `neo4j` database with a scenario namespace
+        let bindings = Neo4jBindings {
+            bolt_url: "bolt://neo4j:pass@127.0.0.1:7687".into(),
+            http_url: "http://neo4j:pass@127.0.0.1:7474".into(),
+            host: "127.0.0.1".into(),
+            port: 7687,
+            http_port: 7474,
+            username: "neo4j".into(),
+            password: "pass".into(),
+            database: "neo4j".into(),
+            isolation: Neo4jIsolation::Community {
+                namespace: "shakedown_parent".into(),
+            },
+        };
+        // When we isolate a named sub-context
+        let isolated = bindings
+            .isolate("analytics")
+            .await
+            .expect("Community isolate must not need Docker");
+        // Then the sub-context keeps the shared database and deepens the namespace
+        assert_eq!(isolated.database, "neo4j");
+        assert_eq!(isolated.namespace(), "shakedown_parent:shakedown_analytics");
+        assert!(!isolated.is_enterprise());
+    }
+
+    #[cfg(feature = "neo4j")]
+    #[test]
+    fn neo4j_isolation_metadata_rejects_missing_or_inconsistent_mode() {
+        // Given Community metadata without a namespace, and Enterprise metadata that still names one
+        // When isolation is read from that metadata
+        // Then neither binding is accepted
+        assert!(super::neo4j_isolation_from_metadata("", Some(false), None).is_none());
+        assert!(
+            super::neo4j_isolation_from_metadata("shakedown_orders", Some(true), None).is_none()
+        );
+        assert!(super::neo4j_isolation_from_metadata("", None, None).is_none());
+        assert_eq!(
+            super::neo4j_isolation_from_metadata(
+                "shakedown_orders",
+                Some(false),
+                Some("community")
+            ),
+            Some(Neo4jIsolation::Community {
+                namespace: "shakedown_orders".into(),
+            })
+        );
+        assert_eq!(
+            super::neo4j_isolation_from_metadata("", Some(true), Some("enterprise")),
+            Some(Neo4jIsolation::Enterprise)
         );
     }
 

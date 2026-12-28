@@ -3,11 +3,11 @@
 //! Built with `--features elasticsearch`. **`#[ignore]`** unless `--ignored`.
 //!
 //! ```text
-//! cargo test -p shakedown --features elasticsearch --test helpers_elasticsearch -- --ignored
+//! cargo test -p shakedown-rs --features elasticsearch --test helpers_elasticsearch -- --ignored
 //! ```
 
 #[shakedown::test(resources = [Elasticsearch])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features elasticsearch --test helpers_elasticsearch -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features elasticsearch --test helpers_elasticsearch -- --ignored"]
 async fn elasticsearch_helpers_index_search(ctx: &mut shakedown::Context) {
     ctx.elasticsearch()
         .expect("elasticsearch helpers")

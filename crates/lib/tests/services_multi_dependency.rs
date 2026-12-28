@@ -1,13 +1,13 @@
 //! Multi-service `depends_on` ordering and inter-service env injection (`services` feature).
 //!
 //! ```text
-//! cargo test -p shakedown --features services --test services_multi_dependency -- --ignored
+//! cargo test -p shakedown-rs --features services --test services_multi_dependency -- --ignored
 //! ```
 
 use shakedown::{run_scenario, Context, EventLog, HealthCheck, ServiceUnderTest};
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features services --test services_multi_dependency -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features services --test services_multi_dependency -- --ignored"]
 async fn two_whoami_services_dependency_order_and_upstream_url_in_env() {
     let upstream_spec = ServiceUnderTest::docker("traefik/whoami:v1.10")
         .name("upstream")

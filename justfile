@@ -36,10 +36,38 @@ test:
     cargo test --workspace; \
   fi
 
-qa: fmt-check check clippy test
+clippy-all-features:
+  cargo clippy --workspace --all-targets --all-features -- -D warnings
 
-qa-full: fmt-check check clippy
-  cargo test --workspace
+clippy-diagnostics:
+  cargo clippy -p shakedown-rs --all-targets --features kafka -- -D warnings
+
+check-all-features:
+  cargo check --workspace --all-features
+
+doc:
+  RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc -p shakedown-rs --no-deps --features docs
+  RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc -p shakedown-macros --no-deps --all-features
+
+msrv:
+  cargo +1.88 check --workspace --all-features
+
+package:
+  cargo package --list --allow-dirty -p shakedown-macros | grep -qx LICENSE
+  cargo package --list --allow-dirty -p shakedown-rs | grep -qx LICENSE
+  cargo package --workspace --exclude shakedown-examples --allow-dirty
+
+test-neo4j-lib:
+  cargo test -p shakedown-rs --features neo4j --lib
+
+qa: fmt-check check-all-features clippy clippy-all-features clippy-diagnostics doc test test-load test-neo4j-lib msrv package
+
+# Same gates as `qa`, with plain `cargo test` instead of nextest.
+qa-full: fmt-check check-all-features clippy clippy-all-features clippy-diagnostics doc test-workspace test-load-cargo test-neo4j-lib msrv package
+
+# Load feature tests with plain `cargo test` (no nextest), for `qa-full`.
+test-load-cargo:
+  cargo test -p shakedown-rs --features load
 
 # ----------------------------
 # Workspace test runs (all crates: lib, macros)
@@ -71,12 +99,12 @@ test-shakedown-resources-smoke:
     exit 1
   fi
   if command -v cargo-nextest >/dev/null 2>&1; then
-    cargo nextest run -p shakedown --all-features \
+    cargo nextest run -p shakedown-rs --all-features \
       -E 'binary(/vertical/)' \
       --run-ignored all
   else
     echo "cargo-nextest not installed; run 'just install-nextest'. Falling back to cargo test." >&2
-    cargo test -p shakedown --all-features "${vertical_tests[@]}" -- --include-ignored
+    cargo test -p shakedown-rs --all-features "${vertical_tests[@]}" -- --include-ignored
   fi
 
 # ----------------------------
@@ -84,13 +112,13 @@ test-shakedown-resources-smoke:
 # ----------------------------
 
 test-lib:
-  cargo test -p shakedown
+  cargo test -p shakedown-rs
 
 test-macros:
   cargo test -p shakedown-macros
 
 test-outbox-sqlite:
-  cargo test -p shakedown --features outbox,sqlite --test outbox_sqlite
+  cargo test -p shakedown-rs --features outbox,sqlite --test outbox_sqlite
 
 # ----------------------------
 # `shakedown` — load / performance (`load` feature)
@@ -98,37 +126,37 @@ test-outbox-sqlite:
 
 # Open-model load driver, HdrHistogram metrics, warmup, JSON reports, baselines, performance assertions,
 # and `run_scenario` + failure-timeline wiring. Runs `#[cfg(feature = "load")]` unit tests plus
-# `load_handle` and `load_performance_us008` integration binaries (no Docker).
+# `load_handle` and `load_performance` integration binaries (no Docker).
 check-load:
-  cargo check -p shakedown --features load --all-targets
+  cargo check -p shakedown-rs --features load --all-targets
 
 clippy-load:
-  cargo clippy -p shakedown --features load --all-targets -- -D warnings
+  cargo clippy -p shakedown-rs --features load --all-targets -- -D warnings
 
 # Full load feature test run; uses nextest when `cargo-nextest` is on PATH (same idea as `just test`).
 test-load:
   if command -v cargo-nextest >/dev/null 2>&1; then \
-    cargo nextest run -p shakedown --features load; \
+    cargo nextest run -p shakedown-rs --features load; \
   else \
     echo "cargo-nextest not installed; falling back to cargo test." >&2; \
-    cargo test -p shakedown --features load; \
+    cargo test -p shakedown-rs --features load; \
   fi
 
 # Quick smoke: open-model scheduling + event log merge (`tests/load_handle.rs` only).
 test-load-handle:
-  cargo test -p shakedown --features load --test load_handle
+  cargo test -p shakedown-rs --features load --test load_handle
 
 # Performance stack integration: SLO assertions, JSON reports, baselines, regression checks, and failure-timeline JSON.
 test-load-performance:
-  cargo test -p shakedown --features load --test load_performance_us008
+  cargo test -p shakedown-rs --features load --test load_performance
 
 # Every integration feature, every test target, including `#[ignore]` (needs Docker for ignored tests). Does not enable `no-diagnostics`, so bollard diagnostics tests run. Uses nextest when installed (same idea as `just test`).
 test-all-include-ignored:
   if command -v cargo-nextest >/dev/null 2>&1; then \
-    cargo nextest run -p shakedown --features "kafka,postgres,mariadb,mysql,outbox,rabbitmq,sqlite,fault-injection" --run-ignored all; \
+    cargo nextest run -p shakedown-rs --features "kafka,postgres,mariadb,mysql,outbox,rabbitmq,sqlite,fault-injection" --run-ignored all; \
   else \
     echo "cargo-nextest not installed; falling back to cargo test." >&2; \
-    cargo test -p shakedown --features "kafka,postgres,mariadb,mysql,outbox,rabbitmq,sqlite,fault-injection" -- --include-ignored; \
+    cargo test -p shakedown-rs --features "kafka,postgres,mariadb,mysql,outbox,rabbitmq,sqlite,fault-injection" -- --include-ignored; \
   fi
 
 # ----------------------------
@@ -136,35 +164,35 @@ test-all-include-ignored:
 # ----------------------------
 
 test-kafka-ignored:
-  cargo test -p shakedown --features kafka --test macro_kafka -- --ignored
+  cargo test -p shakedown-rs --features kafka --test macro_kafka -- --ignored
 
 test-postgres-ignored:
-  cargo test -p shakedown --features postgres --test postgres_vertical -- --ignored
+  cargo test -p shakedown-rs --features postgres --test postgres_vertical -- --ignored
 
 test-mariadb-ignored:
-  cargo test -p shakedown --features mariadb --test mariadb_vertical -- --ignored
+  cargo test -p shakedown-rs --features mariadb --test mariadb_vertical -- --ignored
 
 test-mysql-ignored:
-  cargo test -p shakedown --features mysql --test mysql_vertical -- --ignored
+  cargo test -p shakedown-rs --features mysql --test mysql_vertical -- --ignored
 
 test-outbox-postgres-ignored:
-  cargo test -p shakedown --features outbox,postgres,kafka --test outbox_postgres -- --ignored
+  cargo test -p shakedown-rs --features outbox,postgres,kafka --test outbox_postgres -- --ignored
 
 test-outbox-rabbit-ignored:
-  cargo test -p shakedown --features outbox,postgres,rabbitmq --test outbox_rabbit -- --ignored
+  cargo test -p shakedown-rs --features outbox,postgres,rabbitmq --test outbox_rabbit -- --ignored
 
 # Bollard log stream / Docker events / stats rings (requires Docker; do not combine with `--all-features` on `shakedown`, which sets `no-diagnostics`).
 test-diagnostics-integration-ignored:
-  cargo test -p shakedown --features kafka --test diagnostics_integration -- --ignored
+  cargo test -p shakedown-rs --features kafka --test diagnostics_integration -- --ignored
 
 test-toxiproxy-ignored:
-  cargo test -p shakedown --features fault-injection --test toxiproxy_vertical -- --ignored
+  cargo test -p shakedown-rs --features fault-injection --test toxiproxy_vertical -- --ignored
 
 test-fault-injection-kafka-ignored:
-  cargo test -p shakedown --features kafka,fault-injection --test fault_injection_kafka -- --ignored
+  cargo test -p shakedown-rs --features kafka,fault-injection --test fault_injection_kafka -- --ignored
 
 # MongoDB replica set under open-model load while forcing a primary step-down (Docker; `#[ignore]` by default).
 test-mongo-cluster-load-disruption-ignored:
-  cargo test -p shakedown --features mongodb-cluster,load --test mongo_cluster_load_disruption -- --ignored
+  cargo test -p shakedown-rs --features mongodb-cluster,load --test mongo_cluster_load_disruption -- --ignored
 
 # Book chapter tests, sample services (`order-service`, `fulfillment-service`), and Docker images for them live in the sibling `shakedown-example` repository (see its `justfile` and README).

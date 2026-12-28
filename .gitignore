@@ -1,2 +1,4 @@
 /target
 **/:memory:*
+.ai-squads/
+.ai-squads-docs

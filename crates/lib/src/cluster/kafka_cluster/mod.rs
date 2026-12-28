@@ -1,4 +1,4 @@
-//! KRaft Kafka cluster — suite [`resource`], [`cluster_control`], marker, [`KafkaClusterOps`], [`KafkaClusterHandle`].
+//! KRaft Kafka cluster — suite `resource`, `cluster_control`, marker, [`KafkaClusterOps`], [`KafkaClusterHandle`].
 //!
 //! Requires **`kafka-cluster`** (implies `kafka` + `cluster`).
 

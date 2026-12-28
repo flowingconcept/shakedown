@@ -77,7 +77,7 @@ async fn connect_with_url(url: &str) -> Result<tokio_postgres::Client, Infrastru
 /// Docker-backed TimescaleDB (`timescale/timescaledb` via [`GenericImage`]).
 ///
 /// **Suite lifecycle:** one server per process; per-scenario `CREATE DATABASE` / `DROP DATABASE`;
-/// refcounted teardown. Uses the same [`super::PostgresBindings`] shape as PostgreSQL.
+/// refcounted teardown. Uses the same [`PostgresBindings`](crate::PostgresBindings) shape as PostgreSQL.
 ///
 /// Default tag **`latest-pg16`**. Override with [`Self::with_image_tag`] or
 /// `SHAKEDOWN_TIMESCALEDB_IMAGE_TAG`.
@@ -162,7 +162,7 @@ impl TimescaledbResource {
     }
 
     /// Override the image tag (pin another `timescale/timescaledb` tag). Repository stays
-    /// [`DEFAULT_TIMESCALEDB_IMAGE_REPOSITORY`] unless changed via [`Self::with_image_repository`].
+    /// `DEFAULT_TIMESCALEDB_IMAGE_REPOSITORY` unless changed via [`Self::with_image_repository`].
     pub fn with_image_tag(mut self, tag: impl Into<String>) -> Self {
         self.image_tag = Some(tag.into());
         self

@@ -6,7 +6,7 @@ Security fixes are applied to the latest published `0.x` release on crates.io. O
 
 ## Reporting a vulnerability
 
-Please report security issues privately via [GitHub Security Advisories](https://github.com/sebastianconcept/shakedown/security/advisories/new) for this repository.
+Please report security issues privately via [GitHub Security Advisories](https://github.com/flowingconcept/shakedown/security/advisories/new) for this repository.
 
 Do not open a public issue for vulnerabilities that could be exploited before a fix is available.
 
@@ -23,4 +23,4 @@ Treat CI runners and developer machines accordingly: restrict Docker socket acce
 
 ## Non-security bugs
 
-Ordinary bugs and feature requests belong in [GitHub Issues](https://github.com/sebastianconcept/shakedown/issues).
+Ordinary bugs and feature requests belong in [GitHub Issues](https://github.com/flowingconcept/shakedown/issues).

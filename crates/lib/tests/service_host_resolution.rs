@@ -3,7 +3,7 @@
 //! **Docker:** this test is **`#[ignore]`** so default `cargo test` stays Docker-free.
 //!
 //! ```text
-//! cargo test -p shakedown --features services --test service_host_resolution -- --ignored
+//! cargo test -p shakedown-rs --features services --test service_host_resolution -- --ignored
 //! ```
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -16,7 +16,7 @@ use testcontainers::{GenericImage, ImageExt};
 use shakedown::ensure_host_docker_internal_resolution;
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features services --test service_host_resolution -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features services --test service_host_resolution -- --ignored"]
 async fn curl_container_reaches_host_http_on_host_docker_internal() {
     let listener = TcpListener::bind("127.0.0.1:0")
         .await

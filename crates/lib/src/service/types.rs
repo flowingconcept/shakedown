@@ -164,6 +164,12 @@ pub enum EnvMapping {
         env_var: String,
         binding_name: Option<String>,
     },
+    /// Neo4j Community scenario namespace (`neo4j` feature) → custom env var name.
+    /// Not set on Enterprise, where the scenario database is the isolation boundary.
+    Neo4jNamespace {
+        env_var: String,
+        binding_name: Option<String>,
+    },
     /// DuckDB database path string (`duckdb` feature) → custom env var name.
     DuckDb {
         env_var: String,
@@ -330,6 +336,14 @@ impl EnvMapping {
         }
     }
 
+    /// Map the Neo4j Community namespace to `environment_variable_name`.
+    pub fn neo4j_namespace(environment_variable_name: impl Into<String>) -> Self {
+        Self::Neo4jNamespace {
+            env_var: environment_variable_name.into(),
+            binding_name: None,
+        }
+    }
+
     /// Map DuckDB bindings to `environment_variable_name`.
     pub fn duckdb(environment_variable_name: impl Into<String>) -> Self {
         Self::DuckDb {
@@ -403,6 +417,7 @@ impl EnvMapping {
             | EnvMapping::Mongo { binding_name, .. }
             | EnvMapping::Nats { binding_name, .. }
             | EnvMapping::Neo4j { binding_name, .. }
+            | EnvMapping::Neo4jNamespace { binding_name, .. }
             | EnvMapping::DuckDb { binding_name, .. }
             | EnvMapping::Elasticsearch { binding_name, .. }
             | EnvMapping::OpenSearch { binding_name, .. }
@@ -611,6 +626,21 @@ mod tests {
             mapping,
             EnvMapping::Neo4j {
                 env_var: "GRAPH_URI".to_string(),
+                binding_name: None,
+            }
+        );
+    }
+
+    #[test]
+    fn env_mapping_neo4j_namespace() {
+        // Given a service that reads the Community namespace from GRAPH_NS
+        let mapping = EnvMapping::neo4j_namespace("GRAPH_NS");
+        // When the mapping is built
+        // Then it targets that env var with the default binding
+        assert_eq!(
+            mapping,
+            EnvMapping::Neo4jNamespace {
+                env_var: "GRAPH_NS".to_string(),
                 binding_name: None,
             }
         );

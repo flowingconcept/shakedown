@@ -125,8 +125,11 @@ fn regression_not_detected_within_tolerance() {
         p90_ns: Duration::from_millis(3).as_nanos() as u64,
         p95_ns: Duration::from_millis(4).as_nanos() as u64,
         p99_ns: Duration::from_millis(5).as_nanos() as u64,
+        p999_ns: Duration::from_millis(5).as_nanos() as u64,
         min_latency_ns: 1,
         max_latency_ns: Duration::from_millis(6).as_nanos() as u64,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
     };
     let baseline = synthetic_baseline(baseline_summary, "steady");
     let current = metrics_with_latency_and_throughput(Duration::from_millis(2), 50);
@@ -155,8 +158,11 @@ fn regression_detected_when_latency_exceeds_tolerance() {
         p90_ns: Duration::from_millis(2).as_nanos() as u64,
         p95_ns: Duration::from_millis(2).as_nanos() as u64,
         p99_ns: Duration::from_millis(3).as_nanos() as u64,
+        p999_ns: Duration::from_millis(3).as_nanos() as u64,
         min_latency_ns: 1,
         max_latency_ns: Duration::from_millis(4).as_nanos() as u64,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
     };
     let baseline = synthetic_baseline(baseline_summary, "fast");
     let current = metrics_with_latency_and_throughput(Duration::from_millis(10), 20);
@@ -187,8 +193,11 @@ fn error_rate_near_zero_uses_absolute_floor() {
         p90_ns: 1000,
         p95_ns: 1000,
         p99_ns: 1000,
+        p999_ns: 1000,
         min_latency_ns: 500,
         max_latency_ns: 2000,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
     };
     let baseline = synthetic_baseline(baseline_summary, "low_err");
     let epoch = std::time::Instant::now();
@@ -245,8 +254,11 @@ fn render_comparison_markdown_includes_table_and_verdicts() {
         p90_ns: 2_000,
         p95_ns: 2_000,
         p99_ns: 3_000,
+        p999_ns: 3_000,
         min_latency_ns: 500,
         max_latency_ns: 4_000,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
     };
     let baseline = synthetic_baseline(baseline_summary, "m");
     let current = metrics_with_latency_and_throughput(Duration::from_secs(1), 10);
@@ -258,4 +270,86 @@ fn render_comparison_markdown_includes_table_and_verdicts() {
     assert!(md.contains("p99"));
     assert!(md.contains("throughput"));
     assert!(md.contains("✗") || md.contains('✓'));
+}
+
+#[test]
+fn comparison_refuses_a_schema_one_baseline() {
+    // Given a baseline captured under the previous latency and throughput definition
+    let baseline_summary = ReportMetrics {
+        total_iterations: 10,
+        successful_operations: 10,
+        failed_operations: 0,
+        dropped_iterations: 0,
+        error_rate: 0.0,
+        throughput: 10.0,
+        p50_ns: 1_000,
+        p90_ns: 1_000,
+        p95_ns: 1_000,
+        p99_ns: 1_000,
+        p999_ns: 1_000,
+        min_latency_ns: 500,
+        max_latency_ns: 2_000,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
+    };
+    let mut baseline = synthetic_baseline(baseline_summary, "legacy");
+    baseline.schema_version = 1;
+    let current = metrics_with_latency_and_throughput(Duration::from_millis(1), 10);
+    // When we compare a current run against that baseline
+    let result = compare_load_metrics_to_baseline(&current, &baseline, &Tolerance::percent(0.50));
+    // Then comparison fails on schema instead of mixing metric definitions
+    assert!(!result.passed);
+    assert_eq!(result.metrics[0].name, "schema_version");
+    assert!(
+        result.metrics[0]
+            .limit_description
+            .contains("save a new baseline"),
+        "{}",
+        result.metrics[0].limit_description
+    );
+}
+
+#[test]
+fn comparison_fails_latency_rows_when_no_iteration_succeeded() {
+    // Given a baseline with nonzero latency and a current run whose iterations all failed
+    let baseline_summary = ReportMetrics {
+        total_iterations: 50,
+        successful_operations: 50,
+        failed_operations: 0,
+        dropped_iterations: 0,
+        error_rate: 0.0,
+        throughput: 0.0,
+        p50_ns: Duration::from_millis(2).as_nanos() as u64,
+        p90_ns: Duration::from_millis(3).as_nanos() as u64,
+        p95_ns: Duration::from_millis(4).as_nanos() as u64,
+        p99_ns: Duration::from_millis(5).as_nanos() as u64,
+        p999_ns: Duration::from_millis(5).as_nanos() as u64,
+        min_latency_ns: 1,
+        max_latency_ns: Duration::from_millis(6).as_nanos() as u64,
+        service_time_p99_ns: 0,
+        failure_latency_p99_ns: 0,
+    };
+    let baseline = synthetic_baseline(baseline_summary, "steady");
+    let epoch = std::time::Instant::now();
+    let accumulator = Arc::new(LoadMetricsAccumulator::new_with_epoch(epoch));
+    for index in 0..10u64 {
+        accumulator.record_failure(
+            epoch + Duration::from_millis(index),
+            Duration::from_millis(1),
+        );
+    }
+    let current = LoadMetrics::new(accumulator);
+    // When we compare at a generous tolerance
+    let result = compare_load_metrics_to_baseline(&current, &baseline, &Tolerance::percent(10.0));
+    // Then every latency row fails instead of passing on the zero of an empty histogram
+    for name in ["p50", "p95", "p99"] {
+        let row = result
+            .metrics
+            .iter()
+            .find(|row| row.name == name)
+            .expect("latency row");
+        assert!(!row.passed, "{name} passed with no successful iterations");
+        assert_eq!(row.limit_description, "no successful iterations");
+    }
+    assert!(!result.passed);
 }

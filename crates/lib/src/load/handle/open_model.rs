@@ -1,7 +1,7 @@
 //! Open-model scheduling: arrivals start on the wall clock whether or not earlier ones finished.
 
 use std::future::Future;
-use std::sync::atomic::Ordering;
+use std::sync::Arc;
 use std::time::{Duration, Instant as StdInstant};
 
 use tokio::sync::OwnedSemaphorePermit;
@@ -11,7 +11,7 @@ use crate::load::{LoadError, Rate, SaturationPolicy};
 
 use super::driver::{wait_if_paused, DriverContext};
 use super::events::try_emit_load_event;
-use super::iteration::IterationOrigin;
+use super::iteration::{IterationOrigin, IterationRecorder};
 use super::recovery::{RecoveryBudget, RecoveryWatch};
 
 /// Start `rate` arrivals per second for `duration`, honoring pause, shutdown, and the recovery
@@ -37,12 +37,14 @@ where
         if *context.shutdown_rx.borrow() {
             break;
         }
-        let pause_started = context.paused.load(Ordering::Acquire).then(Instant::now);
+        let pause_started = context.paused.is_paused().then(Instant::now);
         if wait_if_paused(&context.paused, &context.shutdown_rx).await {
             break;
         }
         if let Some(started) = pause_started {
-            recovery.credit_paused(started.elapsed());
+            let paused_for = started.elapsed();
+            recovery.credit_paused(paused_for);
+            next_arrival += paused_for;
         }
 
         match recovery.status(context.recorder.metrics()) {
@@ -63,7 +65,17 @@ where
 
         tokio::time::sleep_until(next_arrival).await;
 
-        dispatch_arrival(context, recovery, phase_label).await?;
+        let pause_started_after_sleep = context.paused.is_paused().then(Instant::now);
+        if wait_if_paused(&context.paused, &context.shutdown_rx).await {
+            break;
+        }
+        if let Some(started) = pause_started_after_sleep {
+            let paused_for = started.elapsed();
+            recovery.credit_paused(paused_for);
+            next_arrival += paused_for;
+        }
+
+        dispatch_arrival(context, recovery, phase_label, next_arrival).await?;
         next_arrival += period;
 
         // Early exit when [`LoadHandle`] is dropped: `Drop` sends shutdown so we do not run the
@@ -108,11 +120,12 @@ where
     Ok(())
 }
 
-/// Start one arrival according to the profile's saturation policy.
+/// Start one arrival, due at `scheduled_at`, according to the profile's saturation policy.
 async fn dispatch_arrival<E, F, Fut>(
     context: &DriverContext<F>,
     recovery: &mut RecoveryWatch,
     phase_label: &str,
+    scheduled_at: Instant,
 ) -> Result<(), LoadError>
 where
     F: Fn() -> Fut + Send + Sync + 'static,
@@ -126,7 +139,7 @@ where
     let recorder = &context.recorder;
     match context.profile.saturation_policy() {
         SaturationPolicy::Drop => match context.semaphore.clone().try_acquire_owned() {
-            Ok(permit) => spawn_work_unit(context, permit),
+            Ok(permit) => spawn_work_unit(context, permit, scheduled_at),
             Err(_) => {
                 recorder.metrics().record_dropped(StdInstant::now());
                 try_emit_load_event(
@@ -140,11 +153,11 @@ where
         },
         SaturationPolicy::Queue => {
             if let Some(permit) = acquire_queued_permit(context, recovery).await? {
-                spawn_work_unit(context, permit);
+                spawn_work_unit(context, permit, scheduled_at);
             }
         }
         SaturationPolicy::Error => match context.semaphore.clone().try_acquire_owned() {
-            Ok(permit) => spawn_work_unit(context, permit),
+            Ok(permit) => spawn_work_unit(context, permit, scheduled_at),
             Err(_) => {
                 try_emit_load_event(
                     recorder.events(),
@@ -171,37 +184,84 @@ where
     Fut: Future<Output = Result<(), E>> + Send + 'static,
     E: std::fmt::Display + Send + 'static,
 {
-    let mut acquire = std::pin::pin!(context.semaphore.clone().acquire_owned());
     loop {
-        tokio::select! {
-            permit = &mut acquire => {
-                return permit.map(Some).map_err(|_| LoadError::DriverFailed {
-                    source: Box::new(std::io::Error::other("semaphore closed")),
-                });
-            }
-            _ = tokio::time::sleep(recovery.poll_interval()) => {
-                if *context.shutdown_rx.borrow() {
-                    return Ok(None);
-                }
-                if recovery.status(context.recorder.metrics()) == RecoveryBudget::Exhausted {
-                    return Err(LoadError::RecoveryTimeout { timeout: recovery.timeout() });
-                }
-            }
+        if wait_if_paused(&context.paused, &context.shutdown_rx).await {
+            return Ok(None);
         }
+        let mut acquire = std::pin::pin!(context.semaphore.clone().acquire_owned());
+        let permit = loop {
+            tokio::select! {
+                permit = &mut acquire => {
+                    break Some(permit.map_err(|_| LoadError::DriverFailed {
+                        source: Box::new(std::io::Error::other("semaphore closed")),
+                    })?);
+                }
+                _ = tokio::time::sleep(recovery.poll_interval()) => {
+                    if *context.shutdown_rx.borrow() {
+                        return Ok(None);
+                    }
+                    if context.paused.is_paused() {
+                        break None;
+                    }
+                    if recovery.status(context.recorder.metrics()) == RecoveryBudget::Exhausted {
+                        return Err(LoadError::RecoveryTimeout { timeout: recovery.timeout() });
+                    }
+                }
+            }
+        };
+        let Some(permit) = permit else {
+            continue;
+        };
+        if context.paused.is_paused() {
+            drop(permit);
+            continue;
+        }
+        return Ok(Some(permit));
     }
 }
 
 /// Run one iteration on its own task, holding `permit` until it has been recorded.
-fn spawn_work_unit<E, F, Fut>(context: &DriverContext<F>, permit: OwnedSemaphorePermit)
-where
+///
+/// Its latency is measured from `scheduled_at` (see [`super::iteration::IterationRecorder::run`]).
+fn spawn_work_unit<E, F, Fut>(
+    context: &DriverContext<F>,
+    permit: OwnedSemaphorePermit,
+    scheduled_at: Instant,
+) where
     F: Fn() -> Fut + Send + Sync + 'static,
     Fut: Future<Output = Result<(), E>> + Send + 'static,
     E: std::fmt::Display + Send + 'static,
 {
     let work = context.work.clone();
     let recorder = context.recorder.clone();
-    tokio::spawn(async move {
+    let mut tasks = context.in_flight.lock().expect("in-flight load tasks");
+    while tasks.try_join_next().is_some() {}
+    tasks.spawn(async move {
         let _permit = permit;
-        recorder.run(work.as_ref(), IterationOrigin::Arrival).await;
+        let mut abort_record = RecordAbortAsFailure {
+            recorder: recorder.clone(),
+            scheduled_at,
+            recorded: false,
+        };
+        recorder
+            .run(work.as_ref(), IterationOrigin::Arrival, Some(scheduled_at))
+            .await;
+        abort_record.recorded = true;
     });
+}
+
+/// Records an open-model iteration as a failure if its task is dropped before the iteration was
+/// recorded, which is what happens when the driver aborts it.
+struct RecordAbortAsFailure {
+    recorder: Arc<IterationRecorder>,
+    scheduled_at: Instant,
+    recorded: bool,
+}
+
+impl Drop for RecordAbortAsFailure {
+    fn drop(&mut self) {
+        if !self.recorded {
+            self.recorder.record_aborted(self.scheduled_at);
+        }
+    }
 }

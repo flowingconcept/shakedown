@@ -9,7 +9,8 @@ Start here depending on what you need:
 | Adopting Shakedown in your CI | [adopting-in-ci.md](adopting-in-ci.md) |
 | `#[shakedown::test]` and related macros | [crates/macros/README.md](../crates/macros/README.md) |
 | How this workspace organizes code | [code-organization-guide.md](code-organization-guide.md) |
-| API reference | [docs.rs/shakedown](https://docs.rs/shakedown) |
+| Publishing a release to crates.io | [publishing.md](publishing.md) |
+| API reference | [docs.rs/shakedown-rs](https://docs.rs/shakedown-rs) (empty until a publish; 0.1.0 is not published) |
 | Walkthrough tutorial | This repository’s [README](../README.md). `https://shakedown.dev/guide` is a coming-soon page. |
 
 ## What lives in this repo

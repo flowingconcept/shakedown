@@ -3,7 +3,7 @@
 //! Built with `--features influxdb`. **`#[ignore]`** so default `cargo test` skips Docker.
 //!
 //! ```text
-//! cargo test -p shakedown --features influxdb --test influxdb_vertical -- --ignored
+//! cargo test -p shakedown-rs --features influxdb --test influxdb_vertical -- --ignored
 //! ```
 
 use shakedown::{
@@ -12,7 +12,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features influxdb --test influxdb_vertical -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features influxdb --test influxdb_vertical -- --ignored"]
 async fn influxdb_provisions_and_sets_bindings() {
     let mut ctx = Context::new();
     ctx.register_builtin(BuiltinResource::InfluxDb(

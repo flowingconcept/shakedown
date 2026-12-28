@@ -3,14 +3,14 @@
 //! SQLite outbox + NATS JetStream publication proof (NATS Docker; SQLite in-process).
 //!
 //! ```text
-//! cargo test -p shakedown --features outbox,sqlite,nats --test outbox_nats_publication -- --ignored
+//! cargo test -p shakedown-rs --features outbox,sqlite,nats --test outbox_nats_publication -- --ignored
 //! ```
 
 use bytes::Bytes;
 use shakedown::{run_scenario, BuiltinResource, Context, EventLog, NatsResource, SqliteResource};
 
 #[tokio::test]
-#[ignore = "requires Docker for NATS; run: cargo test -p shakedown --features outbox,sqlite,nats --test outbox_nats_publication -- --ignored"]
+#[ignore = "requires Docker for NATS; run: cargo test -p shakedown-rs --features outbox,sqlite,nats --test outbox_nats_publication -- --ignored"]
 async fn outbox_nats_publication_verifier_observes_json_aggregate_id() {
     let mut context = Context::new();
     context.register_builtin(BuiltinResource::Sqlite(SqliteResource::new()));

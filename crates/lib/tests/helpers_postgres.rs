@@ -6,11 +6,11 @@
 //! With Docker available:
 //!
 //! ```text
-//! cargo test -p shakedown --features postgres --test helpers_postgres -- --ignored
+//! cargo test -p shakedown-rs --features postgres --test helpers_postgres -- --ignored
 //! ```
 
 #[shakedown::test(resources = [Postgres])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features postgres --test helpers_postgres -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features postgres --test helpers_postgres -- --ignored"]
 async fn postgres_helpers_execute_create_insert_then_assert(ctx: &mut shakedown::Context) {
     // Given: a scenario with Postgres provisioned and a fresh scenario-scoped database.
 

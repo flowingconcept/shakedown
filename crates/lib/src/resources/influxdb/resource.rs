@@ -68,25 +68,38 @@ pub(crate) fn sanitize_bucket_name(name: &str) -> String {
 }
 
 async fn influx_health_passes(base_url: &str) -> Result<(), String> {
-    let client = reqwest::Client::new();
-    let url = format!("{}/health", base_url.trim_end_matches('/'));
-    let response = client
-        .get(&url)
-        .send()
-        .await
+    let client = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(4))
+        .build()
         .map_err(|error| error.to_string())?;
-    if !response.status().is_success() {
-        return Err(format!("GET /health returned HTTP {}", response.status()));
+    let url = format!("{}/health", base_url.trim_end_matches('/'));
+    const ATTEMPTS: u32 = 30;
+    for attempt in 0..ATTEMPTS {
+        let last_err = match client.get(&url).send().await {
+            Ok(response) if response.status().is_success() => {
+                match response.json::<serde_json::Value>().await {
+                    Ok(body) => {
+                        let status = body
+                            .get("status")
+                            .and_then(|value| value.as_str())
+                            .unwrap_or("");
+                        if status == "pass" {
+                            return Ok(());
+                        }
+                        format!("influx health status is not pass: {body}")
+                    }
+                    Err(error) => error.to_string(),
+                }
+            }
+            Ok(response) => format!("GET /health returned HTTP {}", response.status()),
+            Err(error) => error.to_string(),
+        };
+        if attempt + 1 == ATTEMPTS {
+            return Err(last_err);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
     }
-    let body: serde_json::Value = response.json().await.map_err(|error| error.to_string())?;
-    let status = body
-        .get("status")
-        .and_then(|value| value.as_str())
-        .unwrap_or("");
-    if status != "pass" {
-        return Err(format!("influx health status is not pass: {body}"));
-    }
-    Ok(())
+    Err("InfluxDB readiness: attempts exhausted".to_string())
 }
 
 pub(crate) async fn fetch_organization_id(
@@ -265,7 +278,7 @@ impl InfluxDbResource {
         }
     }
 
-    /// Override the image tag. Repository stays [`DEFAULT_INFLUXDB_IMAGE_REPOSITORY`].
+    /// Override the image tag. Repository stays `DEFAULT_INFLUXDB_IMAGE_REPOSITORY`.
     pub fn with_image_tag(mut self, tag: impl Into<String>) -> Self {
         self.image_tag = Some(tag.into());
         self
@@ -387,6 +400,12 @@ impl Resource for InfluxDbResource {
         drop(guard);
 
         let base_url = format!("http://{host}:{port}");
+        influx_health_passes(base_url.as_str())
+            .await
+            .map_err(|message| InfrastructureError::Provision {
+                resource: RESOURCE_NAME.into(),
+                source: Box::new(std::io::Error::other(message)),
+            })?;
         let organization_id =
             fetch_organization_id(base_url.as_str(), SUITE_ADMIN_TOKEN, SUITE_ORGANIZATION)
                 .await

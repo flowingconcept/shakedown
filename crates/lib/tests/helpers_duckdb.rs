@@ -4,7 +4,7 @@
 //! ignored — DuckDB uses in-process bindings and does not require a Docker container.
 //!
 //! ```text
-//! cargo test -p shakedown --features duckdb --test helpers_duckdb
+//! cargo test -p shakedown-rs --features duckdb --test helpers_duckdb
 //! ```
 
 #[shakedown::test(resources = [DuckDb])]

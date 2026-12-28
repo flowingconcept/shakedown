@@ -19,17 +19,10 @@ use super::events::try_emit_load_event;
 use super::recovery::{RecoveryBudget, RecoveryWatch};
 use super::virtual_user::run_virtual_user;
 
-/// How long virtual users may finish an in-flight iteration once they have been told to stop
-/// before their tasks are aborted.
-///
-/// The clock starts when the phase duration elapses, shutdown arrives, the recovery budget runs
-/// out, or a user panics, whichever comes first.
-const VIRTUAL_USER_STOP_GRACE: Duration = Duration::from_secs(5);
-
 /// Run `count` virtual users for `duration`.
 ///
 /// Returns when every user has stopped. A user mid-iteration when the phase ends is given
-/// [`VIRTUAL_USER_STOP_GRACE`] to finish, then aborted (its iteration is not recorded), so work
+/// the 5 s stop grace window to finish, then aborted (its iteration is not recorded), so work
 /// that never completes cannot hold the phase open. Fails with [`LoadError::RecoveryTimeout`] if
 /// the recovery budget ran out, or [`LoadError::DriverFailed`] if a user task panicked; in both
 /// cases the remaining users are asked to stop and, after the same grace, aborted.
@@ -57,6 +50,7 @@ where
         ),
     );
 
+    let stop_grace = context.profile.virtual_user_stop_grace();
     let deadline = Instant::now() + duration;
     let stop_virtual_users = Arc::new(AtomicBool::new(false));
     let mut virtual_users = JoinSet::new();
@@ -77,7 +71,7 @@ where
     let mut pause_started_at: Option<Instant> = None;
     loop {
         let now = Instant::now();
-        let paused = context.paused.load(Ordering::Acquire);
+        let paused = context.paused.is_paused();
         match (paused, pause_started_at) {
             (true, None) => pause_started_at = Some(now),
             (false, Some(started_at)) => {
@@ -89,9 +83,9 @@ where
 
         if abort_at.is_none() {
             if now >= deadline {
-                abort_at = Some(deadline + VIRTUAL_USER_STOP_GRACE);
+                abort_at = Some(deadline + stop_grace);
             } else if *context.shutdown_rx.borrow() {
-                abort_at = Some(now + VIRTUAL_USER_STOP_GRACE);
+                abort_at = Some(now + stop_grace);
             }
         }
 
@@ -105,7 +99,7 @@ where
                     outcome = Err(LoadError::RecoveryTimeout {
                         timeout: recovery.timeout(),
                     });
-                    abort_at = Some(now + VIRTUAL_USER_STOP_GRACE);
+                    abort_at = Some(now + stop_grace);
                     continue;
                 }
                 RecoveryBudget::Remaining(remaining) => {
@@ -126,7 +120,7 @@ where
                         });
                     }
                     stop_virtual_users.store(true, Ordering::Release);
-                    abort_at.get_or_insert(Instant::now() + VIRTUAL_USER_STOP_GRACE);
+                    abort_at.get_or_insert(Instant::now() + stop_grace);
                 }
             },
             _ = tokio::time::sleep_until(wake_at) => {
@@ -138,7 +132,7 @@ where
                             "ConstantVus: aborting {} virtual users still running {:?} after \
                              being told to stop",
                             virtual_users.len(),
-                            VIRTUAL_USER_STOP_GRACE
+                            stop_grace
                         ),
                     );
                     virtual_users.abort_all();

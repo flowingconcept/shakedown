@@ -6,6 +6,7 @@ use super::{LoadProfile, LoadRuntime, Phase, Rate, RecoveryConfig, SaturationPol
 
 #[test]
 fn build_succeeds_for_valid_open_model_profile() {
+    // Given a ramp then two constant phases with valid worker bounds
     let profile = LoadProfile::open_model()
         .phase(Phase::ramp(
             Duration::from_secs(10),
@@ -23,6 +24,8 @@ fn build_succeeds_for_valid_open_model_profile() {
         .build()
         .expect("valid profile");
 
+    // When the profile is built
+    // Then the phases and worker bounds match the builder inputs
     assert_eq!(profile.phases().len(), 3);
     assert_eq!(profile.workers(), 50);
     assert_eq!(profile.max_workers(), 200);
@@ -214,4 +217,36 @@ fn recovery_budget_is_opt_in() {
 fn hdrhistogram_crate_is_linked_for_load_feature() {
     let mut histogram = hdrhistogram::Histogram::<u64>::new(3).expect("histogram");
     histogram.record(42).expect("record");
+}
+
+#[test]
+fn virtual_user_stop_grace_defaults_to_five_seconds() {
+    // Given a closed-model profile with no explicit stop grace
+    let profile = LoadProfile::open_model()
+        .phase(Phase::constant_vus(Duration::from_secs(1), 2))
+        .build()
+        .expect("profile");
+    // When we read the stop grace
+    // Then it is the five-second default
+    assert_eq!(profile.virtual_user_stop_grace(), Duration::from_secs(5));
+    assert_eq!(
+        super::LoadProfileBuilder::DEFAULT_VIRTUAL_USER_STOP_GRACE,
+        Duration::from_secs(5)
+    );
+}
+
+#[test]
+fn virtual_user_stop_grace_is_configurable() {
+    // Given a closed-model profile with a 250 ms stop grace
+    let profile = LoadProfile::open_model()
+        .phase(Phase::constant_vus(Duration::from_secs(1), 2))
+        .virtual_user_stop_grace(Duration::from_millis(250))
+        .build()
+        .expect("profile");
+    // When we read the stop grace
+    // Then the configured duration is kept
+    assert_eq!(
+        profile.virtual_user_stop_grace(),
+        Duration::from_millis(250)
+    );
 }

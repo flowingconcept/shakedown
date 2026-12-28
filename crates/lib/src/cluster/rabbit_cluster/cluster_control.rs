@@ -2,7 +2,7 @@
 //!
 //! Requires **`rabbitmq-cluster`**.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::SyncSender;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -58,6 +58,7 @@ pub struct RabbitClusterClusterControl {
     http_client: reqwest::Client,
     event_sender: Mutex<Option<SyncSender<Event>>>,
     disconnect_pause: Mutex<HashSet<usize>>,
+    last_observed_leader: Mutex<HashMap<String, usize>>,
 }
 
 impl RabbitClusterClusterControl {
@@ -76,6 +77,7 @@ impl RabbitClusterClusterControl {
                 .expect("reqwest client for RabbitMQ management API"),
             event_sender: Mutex::new(None),
             disconnect_pause: Mutex::new(HashSet::new()),
+            last_observed_leader: Mutex::new(HashMap::new()),
         }
     }
 
@@ -133,31 +135,33 @@ impl RabbitClusterClusterControl {
     async fn fetch_queue_leader_name(&self, queue_name: &str) -> Result<String, ClusterError> {
         let encoded = utf8_percent_encode(queue_name, NON_ALPHANUMERIC);
         let path = format!("/api/queues/%2F/{encoded}");
-        let mut last_status = None::<reqwest::StatusCode>;
+        let mut last_error = String::from("no management endpoints configured");
         for port in &self.management_host_ports {
             let url = format!("http://127.0.0.1:{port}{path}");
-            let response = self
+            let response = match self
                 .http_client
                 .get(&url)
                 .basic_auth(self.username.as_str(), Some(self.password.as_str()))
                 .send()
                 .await
-                .map_err(|source| ClusterError::EngineOperation {
-                    message: format!("management GET {url}"),
-                    source: Box::new(source),
-                })?;
-            last_status = Some(response.status());
+            {
+                Ok(response) => response,
+                Err(error) => {
+                    last_error = format!("management GET {url}: {error}");
+                    continue;
+                }
+            };
             if !response.status().is_success() {
+                last_error = format!("management GET {url}: HTTP {}", response.status());
                 continue;
             }
-            let value: serde_json::Value =
-                response
-                    .json()
-                    .await
-                    .map_err(|source| ClusterError::EngineOperation {
-                        message: "queue JSON from management API".into(),
-                        source: Box::new(source),
-                    })?;
+            let value: serde_json::Value = match response.json().await {
+                Ok(value) => value,
+                Err(error) => {
+                    last_error = format!("queue JSON from {url}: {error}");
+                    continue;
+                }
+            };
             let queue_type = value.get("type").and_then(|v| v.as_str()).unwrap_or("");
             if queue_type != "quorum" {
                 return Err(ClusterError::EngineOperation {
@@ -165,18 +169,15 @@ impl RabbitClusterClusterControl {
                     source: Box::new(std::io::Error::other("queue type")),
                 });
             }
-            let leader = value
-                .get("leader")
-                .and_then(|v| v.as_str())
-                .ok_or_else(|| ClusterError::EngineOperation {
-                    message: format!("queue {queue_name} has no leader field"),
-                    source: Box::new(std::io::Error::other("leader missing")),
-                })?;
+            let Some(leader) = value.get("leader").and_then(|v| v.as_str()) else {
+                last_error = format!("queue {queue_name} has no leader field on {url}");
+                continue;
+            };
             return Ok(leader.to_string());
         }
         Err(ClusterError::EngineOperation {
             message: format!(
-                "could not read queue {queue_name} from management API (last HTTP status: {last_status:?})"
+                "could not read queue {queue_name} from management API ({last_error})"
             ),
             source: Box::new(std::io::Error::other("management")),
         })
@@ -197,6 +198,9 @@ impl RabbitClusterOps for Arc<RabbitClusterClusterControl> {
         let index = self
             .quorum_queue_leader_index_without_events(queue_name)
             .await?;
+        if let Ok(mut guard) = self.last_observed_leader.lock() {
+            guard.insert(queue_name.to_string(), index);
+        }
         self.emit_cluster_row(
             "quorum_queue_leader",
             Some(index),
@@ -210,32 +214,42 @@ impl RabbitClusterOps for Arc<RabbitClusterClusterControl> {
         queue_name: &str,
         timeout: Duration,
     ) -> Result<usize, ClusterError> {
-        let initial = self
-            .quorum_queue_leader_index_without_events(queue_name)
-            .await?;
+        let previous = self
+            .last_observed_leader
+            .lock()
+            .ok()
+            .and_then(|mut guard| guard.remove(queue_name));
+        let initial = match previous {
+            Some(index) => index,
+            None => {
+                self.quorum_queue_leader_index_without_events(queue_name)
+                    .await?
+            }
+        };
         let deadline = Instant::now() + timeout;
         loop {
+            if let Ok(current) = self
+                .quorum_queue_leader_index_without_events(queue_name)
+                .await
+            {
+                if current != initial {
+                    if let Ok(mut guard) = self.last_observed_leader.lock() {
+                        guard.insert(queue_name.to_string(), current);
+                    }
+                    self.emit_cluster_row(
+                        "await_queue_leader_election",
+                        Some(current),
+                        Some(format!(
+                            "queue={queue_name} previous_leader_node_index={initial}"
+                        )),
+                    );
+                    return Ok(current);
+                }
+            }
             if Instant::now() > deadline {
                 return Err(ClusterError::QuorumTimeout { timeout });
             }
             tokio::time::sleep(Duration::from_millis(200)).await;
-            let current = match self
-                .quorum_queue_leader_index_without_events(queue_name)
-                .await
-            {
-                Ok(index) => index,
-                Err(_) => continue,
-            };
-            if current != initial {
-                self.emit_cluster_row(
-                    "await_queue_leader_election",
-                    Some(current),
-                    Some(format!(
-                        "queue={queue_name} previous_leader_node_index={initial}"
-                    )),
-                );
-                return Ok(current);
-            }
         }
     }
 }
@@ -327,8 +341,8 @@ impl ClusterControl for Arc<RabbitClusterClusterControl> {
     async fn healthy_node_count(&self) -> Result<usize, ClusterError> {
         let mut count = 0usize;
         let docker = docker_connect()?;
-        for index in 0..self.node_count {
-            let container_id = self.container_ids[index].as_str();
+        for container_id in self.container_ids.iter().take(self.node_count) {
+            let container_id = container_id.as_str();
             let (running, paused) = inspect_running_paused(&docker, container_id).await?;
             if running && !paused {
                 count += 1;
@@ -339,8 +353,8 @@ impl ClusterControl for Arc<RabbitClusterClusterControl> {
 
     async fn reset_topology(&self) -> Result<(), ClusterError> {
         let docker = docker_connect()?;
-        for index in 0..self.node_count {
-            let container_id = self.container_ids[index].as_str();
+        for (index, container_id) in self.container_ids.iter().take(self.node_count).enumerate() {
+            let container_id = container_id.as_str();
             let (running, paused) = inspect_running_paused(&docker, container_id).await?;
             if !running {
                 docker

@@ -1,11 +1,11 @@
 //! Postgres + sqlx [`sqlx::migrate::Migrator`] via [`shakedown::MigrationRunner`] (Docker).
 //!
 //! ```text
-//! cargo test -p shakedown --features postgres,sqlx --test helpers_postgres_sqlx -- --ignored
+//! cargo test -p shakedown-rs --features postgres,sqlx --test helpers_postgres_sqlx -- --ignored
 //! ```
 
 #[shakedown::test(resources = [Postgres])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features postgres,sqlx --test helpers_postgres_sqlx -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features postgres,sqlx --test helpers_postgres_sqlx -- --ignored"]
 async fn postgres_helpers_run_sqlx_migrations(ctx: &mut shakedown::Context) {
     ctx.postgres()
         .expect("postgres helpers")

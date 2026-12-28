@@ -3,7 +3,7 @@
 //! SQLite outbox + Redis Streams publication proof (Redis Docker; SQLite in-process).
 //!
 //! ```text
-//! cargo test -p shakedown --features outbox,sqlite,redis --test outbox_redis_streams_publication -- --ignored
+//! cargo test -p shakedown-rs --features outbox,sqlite,redis --test outbox_redis_streams_publication -- --ignored
 //! ```
 
 use std::time::Duration;
@@ -12,7 +12,7 @@ use redis::AsyncCommands;
 use shakedown::{run_scenario, BuiltinResource, Context, EventLog, RedisResource, SqliteResource};
 
 #[tokio::test]
-#[ignore = "requires Docker for Redis; run: cargo test -p shakedown --features outbox,sqlite,redis --test outbox_redis_streams_publication -- --ignored"]
+#[ignore = "requires Docker for Redis; run: cargo test -p shakedown-rs --features outbox,sqlite,redis --test outbox_redis_streams_publication -- --ignored"]
 async fn outbox_redis_streams_publication_verifier_observes_json_aggregate_id() {
     let mut context = Context::new();
     context.register_builtin(BuiltinResource::Sqlite(SqliteResource::new()));

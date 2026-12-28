@@ -10,6 +10,7 @@ use crate::load::metrics::{LoadMetrics, LoadMetricsAccumulator};
 use crate::load::RecoveryConfig;
 
 use super::events::try_emit_load_event;
+use super::pause::PauseClock;
 
 /// Which scheduler started an iteration, so failure rows can name it.
 #[derive(Debug, Clone, Copy)]
@@ -30,6 +31,7 @@ pub(super) struct IterationRecorder {
     events: Option<std::sync::mpsc::Sender<Event>>,
     error_rate_alert_band: AtomicU8,
     alerting: RecoveryConfig,
+    paused: Arc<PauseClock>,
 }
 
 impl IterationRecorder {
@@ -39,6 +41,7 @@ impl IterationRecorder {
         metrics: Arc<LoadMetricsAccumulator>,
         events: Option<std::sync::mpsc::Sender<Event>>,
         alerting: RecoveryConfig,
+        paused: Arc<PauseClock>,
     ) -> Self {
         Self {
             load_name,
@@ -46,6 +49,7 @@ impl IterationRecorder {
             events,
             error_rate_alert_band: AtomicU8::new(0),
             alerting,
+            paused,
         }
     }
 
@@ -66,22 +70,43 @@ impl IterationRecorder {
 
     /// Run `work` once and record its latency and outcome.
     ///
+    /// `scheduled_at` is when an open-model arrival was due. Latency then runs from that moment to
+    /// completion, so the time the arrival waited for a worker (and any scheduler lag) is part of
+    /// it, which avoids coordinated omission; the work alone is recorded as service time.
+    /// Closed-model iterations pass `None`: their latency is their service time.
+    ///
     /// A failure also adds a timeline row naming `origin`. Afterwards the rolling error rate is
     /// compared with the alert threshold, emitting a row only when it crosses upward.
-    pub(super) async fn run<E, F, Fut>(&self, work: &F, origin: IterationOrigin)
-    where
+    pub(super) async fn run<E, F, Fut>(
+        &self,
+        work: &F,
+        origin: IterationOrigin,
+        scheduled_at: Option<tokio::time::Instant>,
+    ) where
         F: Fn() -> Fut,
         Fut: Future<Output = Result<(), E>>,
         E: std::fmt::Display,
     {
+        let queue_delay = scheduled_at
+            .map(|scheduled| {
+                let started = tokio::time::Instant::now();
+                started
+                    .saturating_duration_since(scheduled)
+                    .saturating_sub(self.paused.paused_duration_between(scheduled, started))
+            })
+            .unwrap_or_default();
         let start = Instant::now();
         let result = work().await;
         let completed_at = Instant::now();
-        let latency = start.elapsed();
+        let service_time = completed_at.saturating_duration_since(start);
+        let latency = service_time + queue_delay;
         match result {
-            Ok(()) => self.metrics.record_success(completed_at, latency),
+            Ok(()) => self
+                .metrics
+                .record_success_timed(completed_at, latency, service_time),
             Err(error) => {
-                self.metrics.record_failure(completed_at, latency);
+                self.metrics
+                    .record_failure_timed(completed_at, latency, service_time);
                 let message = match origin {
                     IterationOrigin::Arrival => format!("iteration failed: {error}"),
                     IterationOrigin::VirtualUser(index) => {
@@ -91,6 +116,27 @@ impl IterationRecorder {
                 try_emit_load_event(self.events(), &self.load_name, message);
             }
         }
+        self.emit_error_rate_alert_on_upward_crossing();
+    }
+
+    /// Record an open-model iteration that was aborted before it completed as a failure, with
+    /// latency from its scheduled arrival until the abort, and add a timeline row for it.
+    pub(super) fn record_aborted(&self, scheduled_at: tokio::time::Instant) {
+        let aborted_at = Instant::now();
+        let aborted_at_tokio = tokio::time::Instant::now();
+        let latency = aborted_at_tokio
+            .saturating_duration_since(scheduled_at)
+            .saturating_sub(
+                self.paused
+                    .paused_duration_between(scheduled_at, aborted_at_tokio),
+            );
+        self.metrics
+            .record_failure_timed(aborted_at, latency, latency);
+        try_emit_load_event(
+            self.events(),
+            &self.load_name,
+            "iteration aborted before it completed",
+        );
         self.emit_error_rate_alert_on_upward_crossing();
     }
 

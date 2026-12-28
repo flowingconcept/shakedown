@@ -5,5 +5,5 @@ mod resource;
 mod tests;
 
 pub use helpers::Neo4jHelpers;
-pub(crate) use resource::graph_system;
-pub use resource::Neo4jResource;
+pub(crate) use resource::{graph_system, COMMUNITY_ISOLATE_DELIMITER};
+pub use resource::{Neo4jResource, DEFAULT_NEO4J_IMAGE_TAG, NEO4J_NAMESPACE_PROPERTY};

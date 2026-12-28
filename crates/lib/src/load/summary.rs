@@ -82,9 +82,21 @@ pub(crate) fn render_summary_styled(
     ));
     lines.push(String::new());
 
+    lines.push(row_plain(
+        "latency",
+        "successful iterations only; open-model from scheduled arrival",
+    ));
     lines.push(row_plain("p50", &format_duration(metrics.p50())));
     lines.push(row_plain("p95", &format_duration(metrics.p95())));
     lines.push(row_plain("p99", &format_duration(metrics.p99())));
+    lines.push(row_plain(
+        "service p99",
+        &format_duration(metrics.service_time_quantile(0.99)),
+    ));
+    lines.push(row_plain(
+        "failure p99",
+        &format_duration(metrics.failure_latency_quantile(0.99)),
+    ));
     lines.push(row_plain("min", &format_duration(metrics.min_latency())));
     lines.push(row_plain("max", &format_duration(metrics.max_latency())));
 

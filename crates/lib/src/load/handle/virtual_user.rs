@@ -9,6 +9,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use super::iteration::{IterationOrigin, IterationRecorder};
+use super::pause::PauseClock;
 
 /// Run the work to completion, record it, and start again until `deadline`, shutdown, or
 /// `stop_virtual_users`.
@@ -20,7 +21,7 @@ pub(super) async fn run_virtual_user<E, F, Fut>(
     work: Arc<F>,
     recorder: Arc<IterationRecorder>,
     shutdown_rx: watch::Receiver<bool>,
-    paused: Arc<AtomicBool>,
+    paused: Arc<PauseClock>,
     stop_virtual_users: Arc<AtomicBool>,
     deadline: Instant,
 ) where
@@ -35,7 +36,7 @@ pub(super) async fn run_virtual_user<E, F, Fut>(
         {
             return;
         }
-        while paused.load(Ordering::Acquire) {
+        while paused.is_paused() {
             tokio::time::sleep(Duration::from_millis(10)).await;
             if *shutdown_rx.borrow() || stop_virtual_users.load(Ordering::Acquire) {
                 return;
@@ -45,6 +46,7 @@ pub(super) async fn run_virtual_user<E, F, Fut>(
             .run(
                 work.as_ref(),
                 IterationOrigin::VirtualUser(virtual_user_index),
+                None,
             )
             .await;
     }

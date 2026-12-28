@@ -199,6 +199,7 @@ pub struct LoadProfile {
     saturation_policy: SaturationPolicy,
     runtime: LoadRuntime,
     recovery: Option<RecoveryConfig>,
+    virtual_user_stop_grace: Duration,
 }
 
 impl LoadProfile {
@@ -211,6 +212,7 @@ impl LoadProfile {
             saturation_policy: SaturationPolicy::default(),
             runtime: LoadRuntime::default(),
             recovery: None,
+            virtual_user_stop_grace: LoadProfileBuilder::DEFAULT_VIRTUAL_USER_STOP_GRACE,
         }
     }
 
@@ -247,6 +249,12 @@ impl LoadProfile {
     pub fn recovery(&self) -> Option<&RecoveryConfig> {
         self.recovery.as_ref()
     }
+
+    /// How long closed-model virtual users may finish an in-flight iteration after being told to
+    /// stop before their tasks are aborted (default 5 s).
+    pub(crate) fn virtual_user_stop_grace(&self) -> Duration {
+        self.virtual_user_stop_grace
+    }
 }
 
 /// Builder for [`LoadProfile`].
@@ -258,11 +266,14 @@ pub struct LoadProfileBuilder {
     saturation_policy: SaturationPolicy,
     runtime: LoadRuntime,
     recovery: Option<RecoveryConfig>,
+    virtual_user_stop_grace: Duration,
 }
 
 impl LoadProfileBuilder {
     const DEFAULT_WORKERS: usize = 1;
     const DEFAULT_MAX_WORKERS: usize = 1;
+    /// Default for [`Self::virtual_user_stop_grace`].
+    pub(crate) const DEFAULT_VIRTUAL_USER_STOP_GRACE: Duration = Duration::from_secs(5);
 
     /// Append a phase (unnamed unless you pass [`Phase::named`] / [`NamedPhase`]).
     pub fn phase(mut self, phase: impl Into<NamedPhase>) -> Self {
@@ -303,6 +314,18 @@ impl LoadProfileBuilder {
     /// paused does not count toward the timeout.
     pub fn recovery(mut self, recovery: RecoveryConfig) -> Self {
         self.recovery = Some(recovery);
+        self
+    }
+
+    /// How long closed-model virtual users ([`Phase::constant_vus`]) may finish an in-flight
+    /// iteration once they have been told to stop, before their tasks are aborted and that
+    /// iteration goes unrecorded (default [`Self::DEFAULT_VIRTUAL_USER_STOP_GRACE`], 5 s).
+    ///
+    /// The clock starts when the phase duration elapses, shutdown arrives, the recovery budget runs
+    /// out, or a user panics, whichever comes first. `Duration::ZERO` aborts immediately.
+    #[cfg(test)]
+    pub(crate) fn virtual_user_stop_grace(mut self, grace: Duration) -> Self {
+        self.virtual_user_stop_grace = grace;
         self
     }
 
@@ -348,6 +371,7 @@ impl LoadProfileBuilder {
             saturation_policy: self.saturation_policy,
             runtime: self.runtime,
             recovery: self.recovery,
+            virtual_user_stop_grace: self.virtual_user_stop_grace,
         })
     }
 }

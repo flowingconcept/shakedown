@@ -1,5 +1,6 @@
 # Weekly (and on-demand) sweep of all crates/lib/tests/*_vertical.rs integration targets.
 # Heavy: pulls many Docker images. Not run on every PR (see .github/workflows/ci.yml).
+# Split into engine groups so each runner builds one feature set and pulls only those images.
 
 name: Resource smoke
 
@@ -10,19 +11,56 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  # `--all-features` links duckdb, rdkafka/openssl, aws-lc, etc. into every [[test]]
-  # binary (~70). Parallel linking OOMs the 7GB ubuntu-latest runner; ld then dies
-  # with SIGBUS (signal 7). Cap jobs and add swap below.
   CARGO_BUILD_JOBS: 2
 
 jobs:
   vertical-smoke:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        group:
+          - name: in-process
+            features: sqlite,duckdb
+            binaries: binary(sqlite_vertical) | binary(duckdb_vertical) | binary(isolatable_vertical)
+            test_threads: 4
+          - name: sql
+            features: postgres,postgres-cluster,mariadb,mysql,timescaledb
+            binaries: binary(postgres_vertical) | binary(postgres_replica_set_vertical) | binary(mariadb_vertical) | binary(mysql_vertical) | binary(timescaledb_vertical)
+            test_threads: 1
+          - name: cache-and-bus
+            features: redis,valkey,redis-sentinel,nats,kafka-cluster,rabbitmq-cluster
+            binaries: binary(redis_vertical) | binary(valkey_vertical) | binary(redis_sentinel_vertical) | binary(nats_vertical) | binary(kafka_cluster_vertical) | binary(rabbit_cluster_vertical)
+            test_threads: 1
+          - name: document-and-graph
+            features: mongodb,mongodb-cluster,neo4j
+            binaries: binary(mongo_vertical) | binary(mongo_replica_set_vertical) | binary(neo4j_vertical)
+            test_threads: 1
+          - name: search-vector-series
+            features: elasticsearch,opensearch,qdrant,weaviate,influxdb
+            binaries: binary(elasticsearch_vertical) | binary(opensearch_vertical) | binary(qdrant_vertical) | binary(weaviate_vertical) | binary(influxdb_vertical)
+            test_threads: 1
+          - name: fault
+            features: fault-injection
+            binaries: binary(toxiproxy_vertical)
+            test_threads: 1
+    name: vertical-smoke (${{ matrix.group.name }})
     steps:
       - uses: actions/checkout@v4
 
+      - name: Free runner disk space
+        run: |
+          df -h /
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo docker image prune --all --force || true
+          df -h /
+
       - name: Add swap (linker headroom)
         run: |
+          if sudo swapon --show=NAME --noheadings | grep -qx /swapfile; then
+            sudo swapoff /swapfile
+          fi
           sudo fallocate -l 8G /swapfile
           sudo chmod 600 /swapfile
           sudo mkswap /swapfile
@@ -35,6 +73,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           workspaces: crates/lib
+          key: smoke-${{ matrix.group.name }}
 
       - name: Check vertical [[test]] registrations
         run: bash scripts/check-vertical-tests-registered.sh
@@ -42,8 +81,10 @@ jobs:
       - name: Install cargo-nextest
         run: cargo install cargo-nextest --locked
 
-      - name: All vertical integration tests (Docker + ignored)
+      - name: Vertical integration tests (${{ matrix.group.name }})
         run: >-
-          cargo nextest run -p shakedown --all-features
-          -E 'binary(/vertical/)'
+          cargo nextest run -p shakedown-rs --features ${{ matrix.group.features }}
+          -E '${{ matrix.group.binaries }}'
           --run-ignored all
+          --test-threads ${{ matrix.group.test_threads }}
+          --no-fail-fast

@@ -6,25 +6,25 @@
 //! With Docker available:
 //!
 //! ```text
-//! cargo test -p shakedown --features kafka --test helpers_kafka -- --ignored
+//! cargo test -p shakedown-rs --features kafka --test helpers_kafka -- --ignored
 //! ```
 //!
 //! Parallel namespace isolation (same **logical** topic name, different scenario namespaces; run
 //! with two test threads):
 //!
 //! ```text
-//! cargo test -p shakedown --features kafka --test helpers_kafka -- --ignored --test-threads=2 parallel_same_logical_topic
+//! cargo test -p shakedown-rs --features kafka --test helpers_kafka -- --ignored --test-threads=2 parallel_same_logical_topic
 //! ```
 //!
 //! `KafkaBindings::future_producer` round-trip (produce then `consume_one`):
 //!
 //! ```text
-//! cargo test -p shakedown --features kafka --test helpers_kafka -- --ignored kafka_bindings_future_producer_round_trip
+//! cargo test -p shakedown-rs --features kafka --test helpers_kafka -- --ignored kafka_bindings_future_producer_round_trip
 //! ```
 
+use rdkafka::producer::FutureRecord;
+use rdkafka::util::Timeout;
 use serde::{Deserialize, Serialize};
-use shakedown::rdkafka::producer::FutureRecord;
-use shakedown::rdkafka::util::Timeout;
 use std::time::Duration;
 
 /// Domain-style payload for JSON produce/consume round-trips.
@@ -35,7 +35,7 @@ struct OrderEvent {
 }
 
 #[shakedown::test(resources = [Kafka])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka --test helpers_kafka -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka --test helpers_kafka -- --ignored"]
 async fn kafka_bindings_future_producer_round_trip(ctx: &mut shakedown::Context) {
     let bindings = ctx.kafka_bindings().expect("kafka bindings");
     let producer = bindings.future_producer().expect("future_producer");
@@ -63,7 +63,7 @@ async fn kafka_bindings_future_producer_round_trip(ctx: &mut shakedown::Context)
 }
 
 #[shakedown::test(resources = [Kafka])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka --test helpers_kafka -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka --test helpers_kafka -- --ignored"]
 async fn kafka_helpers_produce_and_await_fresh_topic(ctx: &mut shakedown::Context) {
     // Given: a fresh topic where no consumer has subscribed yet — publish-first would lose the
     // message. produce_and_await subscribes before producing to avoid silent message loss.
@@ -91,7 +91,7 @@ async fn kafka_helpers_produce_and_await_fresh_topic(ctx: &mut shakedown::Contex
 }
 
 #[shakedown::test(resources = [Kafka])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka --test helpers_kafka -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka --test helpers_kafka -- --ignored"]
 async fn kafka_helpers_parallel_same_logical_topic_a(ctx: &mut shakedown::Context) {
     let payload = b"parallel-thread-a".to_vec();
     let consumed = ctx
@@ -104,7 +104,7 @@ async fn kafka_helpers_parallel_same_logical_topic_a(ctx: &mut shakedown::Contex
 }
 
 #[shakedown::test(resources = [Kafka])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka --test helpers_kafka -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka --test helpers_kafka -- --ignored"]
 async fn kafka_helpers_parallel_same_logical_topic_b(ctx: &mut shakedown::Context) {
     let payload = b"parallel-thread-b".to_vec();
     let consumed = ctx
@@ -117,7 +117,7 @@ async fn kafka_helpers_parallel_same_logical_topic_b(ctx: &mut shakedown::Contex
 }
 
 #[shakedown::test(resources = [Kafka])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka --test helpers_kafka -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka --test helpers_kafka -- --ignored"]
 async fn kafka_helpers_produce_json_consume_one_and_consume_until_with_predicate(
     ctx: &mut shakedown::Context,
 ) {
@@ -203,7 +203,7 @@ async fn kafka_helpers_produce_json_consume_one_and_consume_until_with_predicate
 }
 
 #[shakedown::test(resources = [Kafka])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka --test helpers_kafka -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka --test helpers_kafka -- --ignored"]
 async fn kafka_helpers_produce_bytes_consume_one(ctx: &mut shakedown::Context) {
     // Simulates a pre-encoded binary payload (e.g. protobuf) without serde on the wire.
     let payload: Vec<u8> = vec![0x0a, 0x03, 0x66, 0x6f, 0x6f]; // tag + "foo"

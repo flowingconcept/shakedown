@@ -9,7 +9,7 @@ use http::StatusCode;
 
 use super::super::types::MockServiceError;
 
-/// Validated status for declarative mock routes ([`super::service::HttpMockService::respond`], etc.).
+/// Validated status for declarative mock routes (`super::service::HttpMockService::respond`, etc.).
 ///
 /// Wraps [`http::StatusCode`]. Construct with `StatusCode::OK.into()` or [`TryFrom<u16>`];
 /// invalid codes are rejected.

@@ -16,7 +16,7 @@
 //! clients can follow leaders to addresses that bypass the proxy and time out.
 //!
 //! ```text
-//! cargo test -p shakedown --features kafka,fault-injection --test fault_injection_kafka -- --ignored
+//! cargo test -p shakedown-rs --features kafka,fault-injection --test fault_injection_kafka -- --ignored
 //! ```
 
 use serial_test::serial;
@@ -36,7 +36,7 @@ fn register_kafka_then_toxiproxy(ctx: &mut Context) {
 
 #[tokio::test]
 #[serial]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka,fault-injection --test fault_injection_kafka -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka,fault-injection --test fault_injection_kafka -- --ignored"]
 async fn faulty_kafka_bootstrap_matches_toxiproxy_listen_and_toxic_applies() {
     let mut ctx = Context::new();
     ctx.set_scenario_kind(ScenarioKind::Faulty);
@@ -100,7 +100,7 @@ async fn faulty_kafka_bootstrap_matches_toxiproxy_listen_and_toxic_applies() {
 /// [`KafkaHelpers::produce`](shakedown::KafkaHelpers::produce) / [`consume_until`](shakedown::KafkaHelpers::consume_until)).
 #[shakedown::faulty_test(resources = [Kafka, Toxiproxy])]
 #[serial]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka,fault-injection --test fault_injection_kafka -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka,fault-injection --test fault_injection_kafka -- --ignored"]
 async fn kafka_helpers_use_same_proxied_bootstrap_as_bindings(ctx: &mut shakedown::Context) {
     // Given: provisioned Kafka + Toxiproxy; harness rewrites client-facing bootstrap to the proxy.
     // Then: `KafkaHelpers` uses `kafka_bindings().bootstrap_servers` for rdkafka — same value as here
@@ -124,7 +124,7 @@ async fn kafka_helpers_use_same_proxied_bootstrap_as_bindings(ctx: &mut shakedow
 
 #[tokio::test]
 #[serial]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka,fault-injection --test fault_injection_kafka -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka,fault-injection --test fault_injection_kafka -- --ignored"]
 async fn normal_kafka_bootstrap_stays_direct_with_toxiproxy_registered() {
     let mut ctx = Context::new();
     ctx.set_scenario_kind(ScenarioKind::Normal);

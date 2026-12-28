@@ -71,7 +71,7 @@ impl HealthCheck {
 
     /// gRPC health with the default service (empty `HealthCheckRequest.service`).
     ///
-    /// Probes `grpc.health.v1.Health/Check` via [`crate::service::lifecycle`]. Requires the
+    /// Probes `grpc.health.v1.Health/Check` via `crate::service::lifecycle`. Requires the
     /// **`grpc`** Cargo feature (enable `grpc` on the `shakedown` dependency).
     #[cfg(feature = "grpc")]
     pub fn grpc() -> Self {

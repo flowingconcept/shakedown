@@ -549,6 +549,14 @@ async fn closed_model_shared_runtime_repeats_vu_iterations() {
                     recorded >= u64::try_from(vu_count).expect("vu count") * 2,
                     "each virtual user should send, wait, and send again (recorded {recorded})"
                 );
+                // Closed-model latency is service time; waiting for a worker is not added
+                let latency = metrics.p50();
+                let service = metrics.service_time_quantile(0.5);
+                let delta = latency.abs_diff(service);
+                assert!(
+                    delta <= Duration::from_millis(5),
+                    "closed-model p50 {latency:?} should match service time {service:?}"
+                );
             })
         },
         &mut event_log,
@@ -763,4 +771,349 @@ async fn await_phase_returns_driver_stopped_when_the_run_fails_before_that_phase
         matches!(awaited, Ok(Err(LoadError::DriverStopped))),
         "expected DriverStopped, got {awaited:?}"
     );
+}
+
+/// Open model with one worker and [`SaturationPolicy::Queue`]: arrivals pile up behind a slow
+/// worker, and their latency (from the scheduled arrival) must include that wait, while service
+/// time stays at the work's own duration.
+#[tokio::test]
+async fn open_model_latency_includes_wait_for_a_worker() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-open-model-coordinated-omission",
+        |scenario_context| {
+            Box::pin(async move {
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant(
+                        Duration::from_millis(300),
+                        Rate::per_second(50.0),
+                    ))
+                    .workers(1)
+                    .max_workers(1)
+                    .on_saturation(SaturationPolicy::Queue)
+                    .build()
+                    .expect("profile");
+
+                let handle = scenario_context
+                    .start_load("slow-worker", profile, || async {
+                        tokio::time::sleep(Duration::from_millis(40)).await;
+                        Ok::<(), &str>(())
+                    })
+                    .await
+                    .expect("start_load");
+
+                let metrics = handle.stop().await.expect("stop");
+                assert!(metrics.successful_operations() >= 10);
+                let service = metrics.service_time_quantile(1.0);
+                let latency = metrics.quantile(1.0);
+                assert!(
+                    service >= Duration::from_millis(40) && service < Duration::from_millis(200),
+                    "service time is the work alone, got {service:?}"
+                );
+                assert!(
+                    latency >= service + Duration::from_millis(100),
+                    "latency must include the queueing behind the single worker: \
+                     latency {latency:?}, service {service:?}"
+                );
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
+}
+
+#[tokio::test]
+async fn throughput_stays_put_after_stop() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-throughput-after-stop",
+        |scenario_context| {
+            Box::pin(async move {
+                // Given a short open-model run that completes
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant(
+                        Duration::from_millis(200),
+                        Rate::per_second(20.0),
+                    ))
+                    .workers(4)
+                    .max_workers(4)
+                    .build()
+                    .expect("profile");
+                let handle = scenario_context
+                    .start_load("throughput", profile, || async { Ok::<(), &str>(()) })
+                    .await
+                    .expect("start_load");
+                // When we stop the run, record throughput, wait, and read it again
+                let metrics = handle.stop().await.expect("stop");
+                let at_stop = metrics.throughput();
+                tokio::time::sleep(Duration::from_millis(250)).await;
+                let later = metrics.throughput();
+                // Then the later reading matches the finished-run window
+                assert!(
+                    (at_stop - later).abs() < f64::EPSILON,
+                    "throughput after stop should stay {at_stop}, later {later}"
+                );
+                assert!(at_stop > 0.0, "finished run should report throughput");
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
+}
+
+#[tokio::test]
+async fn open_model_pause_is_excluded_from_latency() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-pause-latency",
+        |scenario_context| {
+            Box::pin(async move {
+                // Given an open-model run whose work is immediate
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant(
+                        Duration::from_millis(400),
+                        Rate::per_second(20.0),
+                    ))
+                    .workers(4)
+                    .max_workers(4)
+                    .build()
+                    .expect("profile");
+                let handle = scenario_context
+                    .start_load("pause", profile, || async { Ok::<(), &str>(()) })
+                    .await
+                    .expect("start_load");
+                tokio::time::sleep(Duration::from_millis(40)).await;
+                // When the run pauses for 300 ms and then resumes
+                handle.pause();
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                handle.resume();
+                let metrics = handle.stop().await.expect("stop");
+                // Then p99 stays well below the pause duration
+                assert!(
+                    metrics.successful_operations() > 0,
+                    "paused run should still complete iterations"
+                );
+                assert!(
+                    metrics.p99() < Duration::from_millis(150),
+                    "pause must not be charged as latency, p99 {:?}",
+                    metrics.p99()
+                );
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
+}
+
+#[tokio::test]
+async fn queued_open_model_pause_is_excluded_from_latency() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-queued-pause-latency",
+        |scenario_context| {
+            Box::pin(async move {
+                // Given one slow worker, so the second arrival waits behind the first
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant(
+                        Duration::from_millis(150),
+                        Rate::per_second(10.0),
+                    ))
+                    .workers(1)
+                    .max_workers(1)
+                    .on_saturation(SaturationPolicy::Queue)
+                    .build()
+                    .expect("profile");
+                let handle = scenario_context
+                    .start_load("queued-pause", profile, || async {
+                        tokio::time::sleep(Duration::from_millis(600)).await;
+                        Ok::<(), &str>(())
+                    })
+                    .await
+                    .expect("start_load");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                // When the run pauses for 400 ms while the second arrival is queued
+                handle.pause();
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                handle.resume();
+                let metrics = handle.stop().await.expect("stop");
+                // Then the queued wait excludes the pause: ~100 ms queue + 600 ms work
+                assert!(
+                    metrics.successful_operations() >= 2,
+                    "queued run should complete both arrivals, got {}",
+                    metrics.successful_operations()
+                );
+                assert!(
+                    metrics.p99() < Duration::from_millis(900),
+                    "queued pause must not be charged as latency, p99 {:?}",
+                    metrics.p99()
+                );
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
+}
+
+#[tokio::test]
+async fn open_model_slow_iteration_finishes_within_the_drain_grace() {
+    let mut context = Context::new();
+
+    // Given an open-model profile of 100 ms whose single iteration takes 1 s, within the 5 s grace
+    let profile = LoadProfile::open_model()
+        .phase(LoadPhase::constant(
+            Duration::from_millis(100),
+            Rate::per_second(10.0),
+        ))
+        .workers(1)
+        .max_workers(1)
+        .build()
+        .expect("profile");
+    // Wall clock, because throughput's run window uses `std::time::Instant`.
+    let started = std::time::Instant::now();
+    let handle = context
+        .start_load("slow-drain", profile, || async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            Ok::<(), &str>(())
+        })
+        .await
+        .expect("start_load");
+
+    // When the run is stopped after the profile ends
+    let metrics = handle.stop().await.expect("stop");
+
+    // Then stop waited for the slow iteration and recorded it as a success
+    assert!(
+        started.elapsed() >= Duration::from_secs(1),
+        "stop returned before the slow iteration finished ({:?})",
+        started.elapsed()
+    );
+    assert_eq!(metrics.successful_operations(), 1);
+    assert_eq!(metrics.failed_operations(), 0);
+    // And throughput uses the window that includes the drain, so one completion over ~1 s
+    assert!(
+        metrics.throughput() < 2.0,
+        "throughput should include the 1 s drain, got {}",
+        metrics.throughput()
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn open_model_hung_iteration_is_aborted_after_the_drain_grace_and_recorded() {
+    let mut context = Context::new();
+    let mut event_log = EventLog::new();
+
+    run_scenario(
+        &mut context,
+        "load-hung-drain",
+        |scenario_context| {
+            Box::pin(async move {
+                // Given an open-model profile whose iteration never finishes
+                let profile = LoadProfile::open_model()
+                    .phase(LoadPhase::constant(
+                        Duration::from_millis(100),
+                        Rate::per_second(10.0),
+                    ))
+                    .workers(1)
+                    .max_workers(1)
+                    .build()
+                    .expect("profile");
+                let started = tokio::time::Instant::now();
+                let handle = scenario_context
+                    .start_load("hung-drain", profile, || async {
+                        tokio::time::sleep(Duration::from_secs(3600)).await;
+                        Ok::<(), &str>(())
+                    })
+                    .await
+                    .expect("start_load");
+
+                // When the run is stopped after the profile ends
+                let metrics = handle.stop().await.expect("stop");
+
+                // Then stop returned once the grace period expired, and the aborted iteration
+                // is recorded as a failure
+                let elapsed = started.elapsed();
+                assert!(
+                    elapsed >= Duration::from_secs(5) && elapsed < Duration::from_secs(60),
+                    "drain was not bounded by the grace period ({elapsed:?})"
+                );
+                assert_eq!(metrics.successful_operations(), 0);
+                assert_eq!(metrics.failed_operations(), 1);
+            })
+        },
+        &mut event_log,
+    )
+    .await
+    .expect("run_scenario");
+
+    // And the timeline names the aborted iteration
+    assert!(
+        event_log.events().any(|event| event
+            .message
+            .contains("iteration aborted before it completed")),
+        "expected an aborted-iteration timeline row"
+    );
+}
+
+#[tokio::test(start_paused = true)]
+async fn dropping_a_handle_during_the_open_model_drain_aborts_the_iteration() {
+    struct DropFlag(Arc<std::sync::atomic::AtomicBool>);
+    impl Drop for DropFlag {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let mut context = Context::new();
+
+    // Given an open-model run whose iteration never finishes, so the driver waits in its drain
+    let iteration_dropped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let flag = Arc::new(DropFlag(iteration_dropped.clone()));
+    let profile = LoadProfile::open_model()
+        .phase(LoadPhase::constant(
+            Duration::from_millis(100),
+            Rate::per_second(10.0),
+        ))
+        .workers(1)
+        .max_workers(1)
+        .build()
+        .expect("profile");
+    let handle = context
+        .start_load("drop-drain", profile, move || {
+            let _flag = flag.clone();
+            async {
+                tokio::time::sleep(Duration::from_secs(3600)).await;
+                Ok::<(), &str>(())
+            }
+        })
+        .await
+        .expect("start_load");
+    let metrics = handle.metrics();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    // When the handle is dropped while the driver drains
+    drop(handle);
+    tokio::time::sleep(Duration::from_secs(12)).await;
+
+    // Then the hung iteration was aborted instead of being left running
+    assert!(
+        iteration_dropped.load(Ordering::SeqCst),
+        "iteration kept running after the handle was dropped during the drain"
+    );
+    assert_eq!(metrics.failed_operations(), 1);
 }

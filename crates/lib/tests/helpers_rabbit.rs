@@ -9,13 +9,13 @@
 //! With Docker available:
 //!
 //! ```text
-//! cargo test -p shakedown --features rabbitmq --test helpers_rabbit -- --ignored
+//! cargo test -p shakedown-rs --features rabbitmq --test helpers_rabbit -- --ignored
 //! ```
 //!
 //! Parallel isolation (pair with `--test-threads=2` and filter `parallel_same_logical`):
 //!
 //! ```text
-//! cargo test -p shakedown --features rabbitmq --test helpers_rabbit -- --ignored --test-threads=2 parallel_same_logical
+//! cargo test -p shakedown-rs --features rabbitmq --test helpers_rabbit -- --ignored --test-threads=2 parallel_same_logical
 //! ```
 
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,7 @@ struct OrderCreatedEvent {
 }
 
 #[shakedown::test(resources = [Rabbit])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features rabbitmq --test helpers_rabbit -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features rabbitmq --test helpers_rabbit -- --ignored"]
 async fn rabbit_helpers_publish_and_await_fresh_exchange(ctx: &mut shakedown::Context) {
     // Given: a fresh exchange/queue where no consumer has declared the topology yet — publishing
     // before declaring would drop messages. publish_and_await declares topology, subscribes, then
@@ -66,7 +66,7 @@ async fn rabbit_helpers_publish_and_await_fresh_exchange(ctx: &mut shakedown::Co
 }
 
 #[shakedown::test(resources = [Rabbit])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features rabbitmq --test helpers_rabbit -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features rabbitmq --test helpers_rabbit -- --ignored"]
 async fn rabbit_helpers_parallel_same_logical_exchange_a(ctx: &mut shakedown::Context) {
     let payload = b"parallel-rabbit-a".to_vec();
     let consumed = ctx
@@ -86,7 +86,7 @@ async fn rabbit_helpers_parallel_same_logical_exchange_a(ctx: &mut shakedown::Co
 }
 
 #[shakedown::test(resources = [Rabbit])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features rabbitmq --test helpers_rabbit -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features rabbitmq --test helpers_rabbit -- --ignored"]
 async fn rabbit_helpers_parallel_same_logical_exchange_b(ctx: &mut shakedown::Context) {
     let payload = b"parallel-rabbit-b".to_vec();
     let consumed = ctx
@@ -106,7 +106,7 @@ async fn rabbit_helpers_parallel_same_logical_exchange_b(ctx: &mut shakedown::Co
 }
 
 #[shakedown::test(resources = [Rabbit])]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features rabbitmq --test helpers_rabbit -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features rabbitmq --test helpers_rabbit -- --ignored"]
 async fn rabbit_helpers_topology_publish_json_and_consume_until(ctx: &mut shakedown::Context) {
     // Given: a scenario with the RabbitMQ resource provisioned (macro attribute) and isolated
     // exchange/queue names.

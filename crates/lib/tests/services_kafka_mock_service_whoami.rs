@@ -5,7 +5,7 @@
 //! inside the service container, HTTP health, and bollard-merged diagnostics for the service label.
 //!
 //! ```text
-//! cargo test -p shakedown --features kafka,services --test services_kafka_mock_service_whoami -- --ignored
+//! cargo test -p shakedown-rs --features kafka,services --test services_kafka_mock_service_whoami -- --ignored
 //! ```
 
 use std::time::Duration;
@@ -23,7 +23,7 @@ use shakedown::{
 };
 
 #[tokio::test]
-#[ignore = "requires Docker; run: cargo test -p shakedown --features kafka,services --test services_kafka_mock_service_whoami -- --ignored"]
+#[ignore = "requires Docker; run: cargo test -p shakedown-rs --features kafka,services --test services_kafka_mock_service_whoami -- --ignored"]
 async fn kafka_http_mock_service_whoami_env_injection_and_diagnostics() {
     std::env::set_var("SHAKEDOWN_STATS_INTERVAL_MS", "150");
 

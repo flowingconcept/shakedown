@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use rdkafka::config::ClientConfig;
 use rdkafka::consumer::{BaseConsumer, Consumer};
+use rdkafka::error::{KafkaError, RDKafkaErrorCode};
 use rdkafka::message::Message;
 use rdkafka::producer::{BaseProducer, BaseRecord, FutureProducer, FutureRecord, Producer};
 use rdkafka::util::Timeout;
@@ -159,7 +160,11 @@ impl<'ctx> KafkaHelpers<'ctx> {
                 let remaining_duration = deadline.saturating_duration_since(Instant::now());
                 let poll_duration = remaining_duration.min(Duration::from_millis(200));
                 if let Some(result) = consumer.poll(poll_duration) {
-                    let message = result.map_err(map_backend_error)?;
+                    let message = match result {
+                        Ok(message) => message,
+                        Err(error) if is_transient_consume_error(&error) => continue,
+                        Err(error) => return Err(map_backend_error(error)),
+                    };
                     let consumed = ConsumedMessage {
                         key: message.key().map(|slice| slice.to_vec()),
                         payload: message.payload().map(|slice| slice.to_vec()),
@@ -295,7 +300,11 @@ impl<'ctx> KafkaHelpers<'ctx> {
                 let remaining_duration = deadline.saturating_duration_since(Instant::now());
                 let poll_duration = remaining_duration.min(Duration::from_millis(200));
                 if let Some(result) = consumer.poll(poll_duration) {
-                    let message = result.map_err(map_backend_error)?;
+                    let message = match result {
+                        Ok(message) => message,
+                        Err(error) if is_transient_consume_error(&error) => continue,
+                        Err(error) => return Err(map_backend_error(error)),
+                    };
                     let consumed = ConsumedMessage {
                         key: message.key().map(|slice| slice.to_vec()),
                         payload: message.payload().map(|slice| slice.to_vec()),
@@ -316,4 +325,26 @@ impl<'ctx> KafkaHelpers<'ctx> {
 
         join_handle.await.map_err(map_backend_error)?
     }
+}
+
+/// Returns `true` when `error` is a transient consumer poll error expected while a broker is
+/// stopped, restarting, or undergoing partition leader / group coordinator failover.
+pub(crate) fn is_transient_consume_error(error: &KafkaError) -> bool {
+    matches!(
+        error,
+        KafkaError::MessageConsumption(
+            RDKafkaErrorCode::BrokerTransportFailure
+                | RDKafkaErrorCode::AllBrokersDown
+                | RDKafkaErrorCode::RequestTimedOut
+                | RDKafkaErrorCode::OperationTimedOut
+                | RDKafkaErrorCode::NetworkException
+                | RDKafkaErrorCode::UnknownTopicOrPartition
+                | RDKafkaErrorCode::LeaderNotAvailable
+                | RDKafkaErrorCode::NotLeaderForPartition
+                | RDKafkaErrorCode::CoordinatorNotAvailable
+                | RDKafkaErrorCode::CoordinatorLoadInProgress
+                | RDKafkaErrorCode::NotCoordinator
+                | RDKafkaErrorCode::PartitionEOF
+        )
+    )
 }
