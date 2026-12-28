@@ -751,18 +751,41 @@ pub fn resolve_target_timelines_dir() -> PathBuf {
     resolve_target_dir().join("shakedown").join("timelines")
 }
 
-/// Resolves the Cargo workspace `target` directory (same rules as artifact paths under `target/shakedown/`).
+/// Resolves the Cargo `target` directory (same rules as artifact paths under `target/shakedown/`).
+///
+/// Uses `CARGO_TARGET_DIR` when set. Otherwise returns `<root>/target`, where `root` is the
+/// nearest ancestor of the package directory (including itself) whose `Cargo.toml` declares a
+/// `[workspace]`, or the package directory itself for a standalone crate.
 pub fn resolve_target_dir() -> PathBuf {
-    if let Some(dir) = std::env::var_os("CARGO_TARGET_DIR") {
-        return PathBuf::from(dir);
+    let target_dir = std::env::var_os("CARGO_TARGET_DIR").map(PathBuf::from);
+    let manifest_dir = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok());
+    resolve_target_dir_from(target_dir, manifest_dir.as_deref())
+}
+
+fn resolve_target_dir_from(target_dir: Option<PathBuf>, manifest_dir: Option<&Path>) -> PathBuf {
+    if let Some(dir) = target_dir {
+        return dir;
     }
-    if let Ok(manifest) = std::env::var("CARGO_MANIFEST_DIR") {
-        let path = PathBuf::from(manifest);
-        if let Some(workspace_root) = path.parent().and_then(|parent| parent.parent()) {
-            return workspace_root.join("target");
-        }
-    }
-    PathBuf::from("target")
+    let Some(manifest_dir) = manifest_dir else {
+        return PathBuf::from("target");
+    };
+    manifest_dir
+        .ancestors()
+        .find(|dir| declares_workspace(&dir.join("Cargo.toml")))
+        .unwrap_or(manifest_dir)
+        .join("target")
+}
+
+/// Returns true when `manifest` exists and has a `[workspace]` table header.
+fn declares_workspace(manifest: &Path) -> bool {
+    fs::read_to_string(manifest).is_ok_and(|text| {
+        text.lines().any(|line| {
+            let header = line.split('#').next().unwrap_or_default().trim();
+            header == "[workspace]"
+        })
+    })
 }
 
 /// Sanitizes a scenario id for use as a single path segment (filename).
@@ -1633,6 +1656,75 @@ mod tests {
                 .and_then(|v| v.get("metric"))
                 .and_then(|v| v.as_str()),
             Some("p99")
+        );
+    }
+
+    struct TempTree(PathBuf);
+
+    impl TempTree {
+        fn new(label: &str) -> Self {
+            let root = std::env::temp_dir().join(format!(
+                "shakedown-target-dir-{label}-{}-{:?}",
+                std::process::id(),
+                std::thread::current().id()
+            ));
+            let _ = std::fs::remove_dir_all(&root);
+            std::fs::create_dir_all(&root).expect("create temp tree");
+            Self(root)
+        }
+
+        fn manifest(&self, relative: &str, contents: &str) -> PathBuf {
+            let dir = self.0.join(relative);
+            std::fs::create_dir_all(&dir).expect("create crate dir");
+            std::fs::write(dir.join("Cargo.toml"), contents).expect("write Cargo.toml");
+            dir
+        }
+    }
+
+    impl Drop for TempTree {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn target_dir_honors_cargo_target_dir_override() {
+        let tree = TempTree::new("override");
+        let krate = tree.manifest("app", "[package]\nname = \"app\"\n");
+        let custom = tree.0.join("custom-target");
+        assert_eq!(
+            resolve_target_dir_from(Some(custom.clone()), Some(&krate)),
+            custom
+        );
+    }
+
+    #[test]
+    fn target_dir_for_standalone_crate_is_inside_the_crate() {
+        let tree = TempTree::new("standalone");
+        let krate = tree.manifest("outer/app", "[package]\nname = \"app\"\n\n# [workspace]\n");
+        assert_eq!(
+            resolve_target_dir_from(None, Some(&krate)),
+            krate.join("target")
+        );
+    }
+
+    #[test]
+    fn target_dir_for_workspace_member_is_the_workspace_root() {
+        let tree = TempTree::new("workspace");
+        tree.manifest("ws", "[workspace]\nmembers = [\"crates/lib\"]\n");
+        let member = tree.manifest("ws/crates/lib", "[package]\nname = \"lib\"\n");
+        assert_eq!(
+            resolve_target_dir_from(None, Some(&member)),
+            tree.0.join("ws").join("target")
+        );
+
+        let root = tree.manifest(
+            "self-ws",
+            "[package]\nname = \"root\"\n\n[workspace] # root package\n",
+        );
+        assert_eq!(
+            resolve_target_dir_from(None, Some(&root)),
+            root.join("target")
         );
     }
 }

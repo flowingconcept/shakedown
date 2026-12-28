@@ -50,7 +50,7 @@ doc:
   RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc -p shakedown-macros --no-deps --all-features
 
 msrv:
-  cargo +1.88 check --workspace --all-features
+  cargo +1.94.1 check --workspace --all-features
 
 package:
   cargo package --list --allow-dirty -p shakedown-macros | grep -qx LICENSE

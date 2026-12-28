@@ -3,25 +3,27 @@
 [![CI](https://github.com/flowingconcept/shakedown/actions/workflows/ci.yml/badge.svg)](https://github.com/flowingconcept/shakedown/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-**Not published.** `shakedown-rs` 0.1.0 and `shakedown-macros` 0.1.0 are not on crates.io. This tree does not publish them.
+**A Rust testing harness that produces the evidence your team can replay.**
 
-**A harness that produces the evidence your team can replay.** Shakedown is a Rust library for realistic system and integration testing. Declare scenarios with `#[shakedown::test]` against real databases, message buses, and other dependencies where it matters, with enough structure to separate product bugs from flaky harness setup. Start without Docker (`sqlite`, mocks); opt into container-backed stacks via Cargo features when you need them.
+Shakedown runs realistic scenarios against real databases, message buses, and services, declared with `#[shakedown::test]`. Start without Docker (`sqlite`, `duckdb`, mocks) and opt into container-backed stacks through Cargo features.
 
-**Unit tests are green. Production still breaks.** CI rarely exercises the hard parts together the way production does: real databases, real buses, ordering, and I/O under stress. Shakedown is built to cover that gap.
+Compared with `testcontainers` + `tokio::test`:
+
+- **Lifecycle:** `#[shakedown::test]` provisions, waits for readiness, seeds, runs, and tears down for you.
+- **Per-scenario isolation:** scenarios share one container per engine but get their own database, topic prefix, queue, or namespace.
+- **Replayable evidence:** a failed scenario writes a timeline of application and infrastructure events to `target/shakedown/timelines/`.
 
 ## Requirements
 
 | Requirement | Notes |
-|-------------|--------|
-| **Rust ≥ 1.88** | Workspace MSRV (`rust-version`); aligned with testcontainers |
-| **Docker** | Only for container-backed features (Kafka, Postgres, Redis, …). Not needed for `sqlite` or default `mock-services` |
-| **Tokio** | Scenarios use `#[tokio::test]` via `#[shakedown::test]`; add `tokio` with `macros` + `rt-multi-thread` |
+|-------------|-------|
+| Rust 1.94.1 or newer | Workspace MSRV (`rust-version`) |
+| Docker | Only for container-backed features (Kafka, Postgres, Redis, …) |
+| Tokio | `#[shakedown::test]` expands to `#[tokio::test]`; add `tokio` with `macros` and `rt-multi-thread` |
 
 ## Quick start (no Docker)
 
-Add `shakedown-rs` with the `sqlite` feature (in-memory SQLite per scenario). You also need a Tokio test runtime.
-
-**Package vs crate name:** the package is `shakedown-rs` (the `shakedown` name on crates.io belongs to an unrelated project), but its library crate is still named `shakedown`. Code keeps using `use shakedown::…` and `#[shakedown::test]`.
+The package is **`shakedown-rs`** (the `shakedown` name on crates.io belongs to an unrelated project). Its library crate is named **`shakedown`**, so code uses `use shakedown::…` and `#[shakedown::test]`.
 
 ```toml
 [dev-dependencies]
@@ -29,58 +31,59 @@ shakedown-rs = { version = "0.1", features = ["sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-```rust
-use shakedown::Context;
+`tests/quick_start.rs`. `ignore = false` matters: a non-empty `resources = [...]` list marks the test `#[ignore]` by default, which suits Docker-backed engines but would skip this SQLite test.
 
-// `ignore = false`: non-empty `resources = [...]` would otherwise emit `#[ignore]`
-// (Docker-oriented default). SQLite needs no container runtime.
+```rust
 #[shakedown::test(resources = [Sqlite], ignore = false)]
-async fn quick_start(ctx: &mut Context) {
-    ctx.sqlite()
-        .expect("sqlite helpers")
-        .execute("CREATE TABLE IF NOT EXISTS items (id TEXT PRIMARY KEY)", ())
-        .await
-        .expect("create table");
+async fn quick_start(ctx: &mut shakedown::Context) -> Result<(), shakedown::ShakedownError> {
+    let db = ctx.sqlite()?;
+    db.execute(
+        "CREATE TABLE items (id TEXT PRIMARY KEY, name TEXT NOT NULL)",
+        (),
+    )
+    .await?;
+    db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", ("1", "widget"))
+        .await?;
+    db.assert_row_count("SELECT * FROM items WHERE name = ?1", ("widget",), 1)
+        .await?;
+    Ok(())
 }
 ```
 
-Default features alone also work with a fake resource (no SQL). Use `ignore = false` so the test runs in a normal `cargo test` pass:
-
-```rust
-use shakedown::Context;
-
-#[shakedown::test(resources = [Fake], ignore = false)]
-async fn smoke(ctx: &mut Context) {
-    assert!(!ctx.is_empty());
-}
+```sh
+cargo test
 ```
 
-## Feature presets
+Without the `sqlite` feature, `resources = [Fake]` with `ignore = false` gives a scenario with no external dependency.
 
-Enable only what your scenarios need. Full matrix: [Operator documentation](crates/lib/README.md).
+## Failure timelines
 
-| Stack | Suggested features |
-|-------|-------------------|
-| SQL only, no Docker | `sqlite` |
-| Postgres integration | `postgres` (+ `sqlx` if you use the migrator) |
-| Kafka + HTTP mocks | `kafka`, `mock-services`, `services` |
-| Full resilience | add `fault-injection`, `load`, `cluster` as needed |
+Return `Result` from the scenario and use `?`. When the scenario returns `Err`, Shakedown prints a timeline to stderr and writes `target/shakedown/timelines/<scenario>.json`. A `panic!` or a failed `expect` aborts the scenario before that happens, so no timeline is written.
 
-## What you can prove
+```text
+FAILURE TIMELINE — missing_row (Scenario error: Scenario assertion error: assert_row_exists: query returned no rows)
 
-| Area | What you get |
-|------|----------------|
-| Standalone resources | Kafka, Postgres, Redis, SQLite, RabbitMQ, and more via opt-in Cargo features (testcontainers-backed where needed) |
-| Cluster layouts | Multi-node topologies via opt-in features such as `kafka-cluster`, `mongodb-cluster`, and `redis-sentinel` (the `cluster` feature provides shared networking) |
-| Fault injection | Network faults on proxied dependencies (`fault-injection`) |
-| Load and resilience | Load profiles, metrics assertions, and baselines (`load`) |
-| Services | Build and inject config for services under test (`services`) |
+--- Events (chronological) ---
+T+0s  [lifecycle]  lifecycle  | [INFO] Starting provision phase
+...
+T+0s  [lifecycle]  lifecycle  | [ERROR] Assert phase outcome: Scenario error: Scenario assertion error: assert_row_exists: query returned no rows
+T+0s  [lifecycle]  lifecycle  | [INFO] Starting teardown phase
+```
 
-See [Operator documentation](crates/lib/README.md) for the full feature matrix, CI setup, and `just` recipes.
+## Cargo features
+
+| Stack | Features |
+|-------|----------|
+| SQL only, no Docker | `sqlite` or `duckdb` |
+| Postgres | `postgres` (`sqlx` for the migrator) |
+| Kafka with HTTP mocks and a service under test | `kafka`, `mock-services`, `services` |
+| Clusters, faults, load | `kafka-cluster`, `postgres-cluster`, `rabbitmq-cluster`, `redis-sentinel`, `mongodb-cluster`, `fault-injection`, `load` |
+
+The full table is in the [crate README](crates/lib/README.md#cargo-features).
 
 ## Adopting in CI
 
-Keep a **fast** job on every push (no Docker) and a **Docker** job that runs ignored integration tests when you need real infrastructure:
+Enable features in your `Cargo.toml`, then keep a fast job on every push and a Docker job for ignored integration tests:
 
 ```yaml
 jobs:
@@ -89,34 +92,30 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: cargo test --features sqlite   # or services / mock-services — no Docker
+      - run: cargo test   # sqlite / mock-services scenarios with ignore = false
 
   docker:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
-      - run: >-
-          cargo test --features "kafka,postgres,mock-services,services"
-          -- --include-ignored
+      - run: cargo test -- --include-ignored
 ```
 
-Neither `cargo test` nor nextest runs `#[ignore]` tests unless you ask (`--include-ignored` or `--run-ignored all`). Details and maintainer smoke recipes: [Operator docs — Running tests](crates/lib/README.md#running-tests) and [Adopting in CI](docs/adopting-in-ci.md).
+Neither `cargo test` nor nextest runs `#[ignore]` tests unless you ask (`-- --include-ignored` or `--run-ignored all`). See [Adopting in CI](docs/adopting-in-ci.md).
 
-## Going further
+## Documentation
 
-- [API reference on docs.rs](https://docs.rs/shakedown-rs): types and modules (empty until a publish; 0.1.0 is not published)
-- Walkthrough: this README, until a guide exists. `https://shakedown.dev/guide` is a coming-soon page.
-- [Operator docs](crates/lib/README.md): features, CI, day-to-day workspace commands
-- [In-repo example](crates/examples/examples/service_with_mock.rs): Postgres + Kafka + mock + service under test (Docker)
+- [API reference](https://docs.rs/shakedown-rs)
+- [Crate README](crates/lib/README.md): install, quick start, Cargo features
+- [Macros](crates/macros/README.md): `#[shakedown::test]` and `#[shakedown::faulty_test]`
+- [Operator guide](docs/operator-guide.md): engines, helpers, outbox, services, diagnostics, workspace test commands
+- [Documentation index](docs/README.md)
+- [Example](crates/examples/examples/service_with_mock.rs): Postgres + Kafka + mock + service under test (Docker)
 
 ## Stability (0.x)
 
-Until **1.0**, this crate follows Cargo’s `0.x` semver: minor versions may add features; breaking changes are documented in [CHANGELOG.md](CHANGELOG.md). The 1.0 goal is a stable macro surface (`#[shakedown::test]` / `#[shakedown::faulty_test]`) and core lifecycle API (`Context`, `run_scenario`, `Resource`).
-
-## The Book
-
-*Shakedown Testing for Software* (working title) is the long-form companion: first scenario through outbox flows, diagnostics, clusters, and load. This repository is the implementation. Until a guide exists, start with this README.
+Until 1.0, minor versions may include breaking changes, documented in [CHANGELOG.md](CHANGELOG.md).
 
 ## Repository layout
 

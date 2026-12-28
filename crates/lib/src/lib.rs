@@ -1,88 +1,55 @@
 //! # Shakedown
 //!
-//! **Unit tests are green. Production still breaks.**
+//! **A Rust testing harness that produces the evidence your team can replay.**
 //!
-//! CI went green because mocks and unit tests never exercised the real integrations, ordering,
-//! and I/O that production relies on. The first serious run of the system becomes your users,
-//! not your pipeline.
+//! Shakedown runs realistic scenarios against real databases, message buses, and services.
+//! Each scenario goes through provision, readiness, seed, run, assert, and teardown, gets its
+//! own isolated slice of the infrastructure, and leaves a failure timeline when it fails.
 //!
-//! Teams often adopt testing vocabulary without the **methodology** that ties scenarios to real
-//! infrastructure, isolation, and evidence. Without that thread, "green" stops meaning **safe to
-//! ship**.
-//!
-//! **Shakedown** takes its name from the aerospace and motorsport **shakedown**: the deliberate
-//! qualification run before something is cleared as **safe to fly**. Here, scenarios are that
-//! runway. Prove behavior on real dependencies, record what happened, and promote when the
-//! evidence says the system is ready, not when the easy tests merely pass.
-//!
-//! ## Progressive confidence
-//!
-//! Start where you are and deepen fidelity as risk demands:
-//!
-//! 1. **Scenarios and lifecycle:** run through provision → readiness → seed → run → assert →
-//!    teardown so every run has a repeatable shape ([`lifecycle`], [`run_scenario`]).
-//! 2. **Resources:** register databases, buses, and other engines with per-scenario isolation
-//!    while reusing suite-wide infrastructure where it makes sense ([`resources`]).
-//! 3. **Services and data paths:** exercise what you deploy: containers under test, bridges, and
-//!    transactional patterns such as outbox flows ([`service`], [`outbox`], [`publication`]).
-//! 4. **Faults and instrumentation:** inject network faults on proxied dependencies and read a
-//!    correlated timeline when something breaks ([`fault_injection`], [`instrumentation`]).
-//! 5. **Load and topology:** add open-model load, performance assertions, and multi-node layouts
-//!    when you need scale or HA-shaped coverage ([`load`], [`cluster`]).
-//!
-//! ## Three modes of confidence
-//!
-//! These reinforce each other:
-//!
-//! - **Transferring confidence:** shared scenarios and structured output give reviewers and
-//!   teammates evidence they can trust in PRs and release gates.
-//! - **Preserving confidence:** when production misbehaves, the same harness vocabulary helps
-//!   you lock the failure in as a regression scenario instead of a one-off mystery.
-//! - **Trusting the result:** diagnostics and error classification help you see whether a red
-//!   run points at your product or at the test infrastructure, so flakes do not erode belief in
-//!   the signal.
+//! The package is `shakedown-rs`; its library crate is `shakedown`.
 //!
 //! ## Quick start
 //!
-//! The [`#[shakedown::test]`](crate::test) attribute registers resources and runs your scenario
-//! on the Tokio test runtime. The example below uses [`BuiltinResource::Fake`]
-//! so it compiles with default features (no Docker). For in-memory SQL with no container runtime,
-//! enable the `sqlite` feature and `resources = [Sqlite]`. See [`README.md`](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/README.md).
-//!
-//! For full manual control, call [`run_scenario`] with a [`Context`], a scenario id, an async
-//! closure, and an [`EventLog`].
-//!
-//! ## Where to start
-//!
-//! Enable only the Cargo features your scenarios need; keep Docker-backed tests behind
-//! `#[ignore]` in CI unless the job passes `--include-ignored` (Cargo) or `--run-ignored all`
-//! (nextest). **`diagnostics`** is pulled in with Docker-backed resource features unless you set
-//! **`no-diagnostics`**. The six-category **bindings-as-bridge** table, CI split, and parallelism
-//! guidance are in [`README.md`](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/README.md).
+//! Enable the `sqlite` feature (no Docker) and add `tokio` with `macros` and `rt-multi-thread`
+//! to your dev-dependencies. `ignore = false` matters: a non-empty `resources = [...]` list
+//! marks the test `#[ignore]` by default.
 //!
 //! ```rust
-//! use shakedown::Context;
-//!
-//! #[shakedown::test(resources = [Fake])]
-//! async fn my_first_shakedown(ctx: &mut Context) {
-//!     assert!(!ctx.is_empty());
+//! #[shakedown::test(resources = [Sqlite], ignore = false)]
+//! async fn quick_start(ctx: &mut shakedown::Context) -> Result<(), shakedown::ShakedownError> {
+//!     let db = ctx.sqlite()?;
+//!     db.execute(
+//!         "CREATE TABLE items (id TEXT PRIMARY KEY, name TEXT NOT NULL)",
+//!         (),
+//!     )
+//!     .await?;
+//!     db.execute("INSERT INTO items (id, name) VALUES (?1, ?2)", ("1", "widget"))
+//!         .await?;
+//!     db.assert_row_count("SELECT * FROM items WHERE name = ?1", ("widget",), 1)
+//!         .await?;
+//!     Ok(())
 //! }
 //! ```
 //!
-//! Fault-oriented scenarios use [`#[shakedown::faulty_test]`](crate::faulty_test) instead of
-//! [`#[shakedown::test]`](crate::test) so the harness can treat them as the faulty path when you
-//! wire Toxiproxy and related tooling.
+//! With default features only, use `resources = [Fake]` and `ignore = false` instead.
+//!
+//! Return `Result` and use `?` in scenarios: when a scenario returns `Err`, Shakedown prints a
+//! failure timeline and writes `target/shakedown/timelines/<scenario>.json`. A `panic!` or a
+//! failed `expect` skips that timeline.
+//!
+//! [`#[shakedown::test]`](crate::test) runs the scenario on the Tokio test runtime. For full
+//! manual control, call [`run_scenario`] with a [`Context`], a scenario id, an async closure,
+//! and an [`EventLog`]. Fault-oriented scenarios use
+//! [`#[shakedown::faulty_test]`](crate::faulty_test).
 //!
 //! ## Cargo features
 //!
-//! Integrations are **opt-in** so default builds stay light (`mock-services` only). Enable what
-//! you need in `Cargo.toml`: for example `kafka`, `postgres`, `mariadb`, `mysql`, `rabbitmq`,
-//! `sqlite`, `duckdb`, `redis`, `valkey`, `redis-sentinel`, `mongodb`, `nats`, `neo4j`,
-//! `elasticsearch`, `opensearch`, `qdrant`, `weaviate`, `influxdb`, `timescaledb`, `outbox`,
-//! `sqlx` (pools + [`sqlx::migrate::Migrator`] integration with `postgres` / `sqlite`),
-//! `fault-injection`, `load`, `services`, `cluster`, and engine-specific cluster flags such as
-//! `kafka-cluster` or `postgres-cluster`. The full matrix, CI guidance, and operator workflows
-//! are documented in [`README.md`](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/README.md).
+//! Default features enable `mock-services` only. Opt-in features include `sqlite`, `duckdb`,
+//! `postgres`, `kafka`, `redis`, `rabbitmq`, `mongodb`, `nats`, `neo4j`, `outbox`, `sqlx`,
+//! `services`, `fault-injection`, `load`, and cluster layouts such as `kafka-cluster`.
+//! Docker-backed resource features also enable `diagnostics` unless you set `no-diagnostics`.
+//! The full table is in the
+//! [crate README](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/README.md#cargo-features).
 //!
 //! ## What this crate provides
 //!
@@ -92,8 +59,6 @@
 //! - **Instrumentation:** events, failure timelines, optional Docker diagnostics ([`instrumentation`])
 //!
 //! ## Async [`Resource`] trait
-//!
-//! The [`Resource`] trait is **async and scenario-aware**:
 //!
 //! ```rust,no_run
 //! # use async_trait::async_trait;
@@ -107,30 +72,14 @@
 //! }
 //! ```
 //!
-//! That contract lets Kafka, Postgres, SQLite, and custom integrations share the same lifecycle
-//! hooks and extension points.
-//!
-//! ## Workspace layout
-//!
-//! ```text
-//! shakedown/
-//! ├── crates/
-//! │   ├── lib/          # this crate: orchestration engine
-//! │   ├── macros/       # procedural macros (shakedown-macros)
-//! │   └── examples/     # optional adoption scenarios (`shakedown-examples`)
-//! ```
-//!
-//! ## Extension points
-//!
-//! - **[`Resource`] trait:** implement for new infrastructure integrations
-//! - **[`EnvironmentBackend`] trait:** plug in alternative execution environments
-//! - **`Context::register_builtin()` / `Context::register_extension()`:** register resources from code
+//! Extension points: implement [`Resource`] for new infrastructure, and register resources with
+//! `Context::register_builtin()` or `Context::register_extension()`.
 //!
 //! ## See also
 //!
-//! The workspace [`docs/README.md`](https://github.com/flowingconcept/shakedown/blob/master/docs/README.md) points maintainers at notes kept
-//! alongside this repository.
-
+//! - [Operator guide](https://github.com/flowingconcept/shakedown/blob/master/docs/operator-guide.md)
+//! - [Documentation index](https://github.com/flowingconcept/shakedown/blob/master/docs/README.md)
+//!
 #![warn(missing_docs)]
 // docs.rs builds with the `docs` feature in `Cargo.toml` (`package.metadata.docs.rs`,
 // which excludes `no-diagnostics`) and `--cfg docsrs`: show which feature

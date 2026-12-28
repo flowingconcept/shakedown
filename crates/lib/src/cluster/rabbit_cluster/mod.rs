@@ -26,8 +26,9 @@ pub trait RabbitClusterOps: ClusterControl {
     /// **`rabbitmq-management`** plugin — the suite uses a **`-management`** image tag by default).
     async fn quorum_queue_leader(&self, queue_name: &str) -> Result<usize, ClusterError>;
 
-    /// Poll until the quorum queue leader **node index** differs from the first successful read in this call,
-    /// or until `timeout` elapses.
+    /// Poll until the quorum queue leader **node index** differs from the leader last recorded by
+    /// [`Self::quorum_queue_leader`] for this queue (or from the first successful read in this call
+    /// when no leader was recorded), or until `timeout` elapses.
     async fn await_queue_leader_election(
         &self,
         queue_name: &str,
