@@ -12,7 +12,7 @@ shakedown-rs = { version = "0.1", features = ["sqlite"] }
 tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
 ```
 
-Then annotate async functions with `ctx: &mut shakedown::Context` (or `use shakedown::Context`).
+Then annotate async functions with `ctx: &mut shakedown::Context`. The macro resolves `Context` itself, so do not add `use shakedown::Context;`; that import is unused and warns.
 
 ## Available Attributes
 
@@ -21,8 +21,6 @@ Then annotate async functions with `ctx: &mut shakedown::Context` (or `use shake
 Wraps an async test function with the full scenario lifecycle:
 
 ```rust,ignore
-use shakedown::Context;
-
 #[shakedown::test]
 async fn order_created_event(ctx: &mut Context) {
     // Scenario body: exercise resources and assert on ctx / lifecycle
@@ -42,8 +40,6 @@ The macro expands to an outer `#[::tokio::test]` async function that calls [`run
 Same as `#[shakedown::test]`, but marks the scenario as faulty so fault injection (Toxiproxy) can apply when you register it:
 
 ```rust,ignore
-use shakedown::Context;
-
 #[shakedown::faulty_test]
 async fn fault_injected_scenario(ctx: &mut Context) {
     // Scenario body here
@@ -54,7 +50,7 @@ The generated code calls `ctx.set_scenario_kind(ScenarioKind::Faulty)` before ru
 
 **`fault_profile = "..."`:** expanded to `ctx.set_fault_profile("...")` immediately after `set_scenario_kind(Faulty)` (before `run_scenario`). Use it to tag a scenario for harness presets or your own assertions via [`Context::fault_profile`](https://github.com/flowingconcept/shakedown/blob/master/crates/lib/src/lifecycle/mod.rs).
 
-**Other `key = <expr>` pairs:** reserved for future macro wiring (same parse shape as today). They are accepted and **ignored** so call sites stay forward-compatible. Toxic specs and fault control during the test remain on [`Context`] / `FaultHandle` APIs.
+**Other `key = <expr>` pairs:** reserved for future macro wiring (same parse shape as today). They are accepted and **ignored** so call sites stay forward-compatible. Toxic specs and fault control during the test remain on [`Context`](https://docs.rs/shakedown-rs/latest/shakedown/struct.Context.html) / `FaultHandle` APIs.
 
 **`resources = [...]`:** same as [`test`](#optional-resources-argument): compile-time builtin registration.
 
@@ -130,8 +126,6 @@ End-to-end runs (macro expansion → `tokio::test` → `run_scenario`) live in t
 ### Basic test
 
 ```rust,ignore
-use shakedown::Context;
-
 #[shakedown::test]
 async fn basic_test(ctx: &mut Context) {
     let scenario_id = ctx.scenario_id().to_string();
@@ -151,7 +145,7 @@ async fn with_fake_resource(ctx: &mut Context) {
 ### Faulty test
 
 ```rust,ignore
-use shakedown::{Context, ScenarioKind};
+use shakedown::ScenarioKind;
 
 #[shakedown::faulty_test]
 async fn faulty_scenario(ctx: &mut Context) {
@@ -162,7 +156,7 @@ async fn faulty_scenario(ctx: &mut Context) {
 
 ## Testing
 
-From the repo root: `cargo test -p shakedown-macros` (unit tests + trybuild UI tests), or `just test-macros`. Full workspace and Docker-backed `shakedown` integration tests are documented in [`crates/lib/README.md` § Running tests](../lib/README.md#running-tests).
+From the repo root: `cargo test -p shakedown-macros` (unit tests + trybuild UI tests), or `just test-macros`. Full workspace and Docker-backed `shakedown` integration tests are documented in the [operator guide § Running tests](../../docs/operator-guide.md#running-tests).
 
 ## Implementation Notes
 
@@ -173,5 +167,5 @@ From the repo root: `cargo test -p shakedown-macros` (unit tests + trybuild UI t
 
 ## Related docs
 
-- **Crate overview and resource details:** [`crates/lib/README.md`](../lib/README.md), including [Extra infrastructure features](../lib/README.md#extra-infrastructure-features-extra-infra) (`redis` … `timescaledb`) and [Typed helpers](../lib/README.md#typed-helpers).
-- **MVP / feature sequencing:** follow your team's external planning docs or in-repo milestone notes when present.
+- **Quick start and Cargo features:** [`crates/lib/README.md`](../lib/README.md).
+- **Engines, helpers, and resource details:** [operator guide](../../docs/operator-guide.md), including [Extra infrastructure features](../../docs/operator-guide.md#extra-infrastructure-features-extra-infra) (`redis` … `timescaledb`) and [Typed helpers](../../docs/operator-guide.md#typed-helpers).

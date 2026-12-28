@@ -4,9 +4,9 @@ Thanks for helping improve Shakedown. This document is the short path to a usefu
 
 ## Prerequisites
 
-- Rust **≥ 1.88** (workspace MSRV)
+- Rust **≥ 1.94.1** (workspace MSRV)
 - [just](https://github.com/casey/just) recommended for local recipes
-- Nightly Rust (`rustup toolchain install nightly`) and Rust 1.88 (`rustup toolchain install 1.88`) for the rustdoc and MSRV steps of `just qa`
+- Nightly Rust (`rustup toolchain install nightly`) and Rust 1.94.1 (`rustup toolchain install 1.94.1`) for the rustdoc and MSRV steps of `just qa`
 - Docker for ignored integration / vertical smoke tests
 
 ## Before you open a PR
@@ -17,7 +17,7 @@ From the repo root:
 just qa
 ```
 
-That runs format check, `cargo check --workspace --all-features`, clippy with `-D warnings` (default features, all features, and live diagnostics), the docs.rs-surface rustdoc build, workspace tests, the load and Neo4j test suites, the MSRV check on Rust 1.88, and the crates.io packaging dry run. Workspace tests use nextest when installed.
+That runs format check, `cargo check --workspace --all-features`, clippy with `-D warnings` (default features, all features, and live diagnostics), the docs.rs-surface rustdoc build, workspace tests, the load and Neo4j test suites, the MSRV check on Rust 1.94.1, and the crates.io packaging dry run. Workspace tests use nextest when installed.
 
 For Cargo-only parity (same gates as `just qa`, with plain `cargo test` instead of nextest):
 
@@ -46,7 +46,7 @@ New engines or backends should follow the existing pattern:
 2. Implement the async `Resource` lifecycle and bindings/helpers as appropriate.
 3. Add a `tests/*_vertical.rs` (or focused integration) binary, usually `#[ignore]` when Docker is required.
 4. Register the `[[test]]` target in `crates/lib/Cargo.toml` and keep `scripts/check-vertical-tests-registered.sh` green.
-5. Update operator docs in `crates/lib/README.md`.
+5. Update operator docs in `docs/operator-guide.md`.
 6. Add the new feature to the `docs` feature in `crates/lib/Cargo.toml` so docs.rs, CI, and `just doc` publish it.
 
 ## Docker smoke (maintainers)

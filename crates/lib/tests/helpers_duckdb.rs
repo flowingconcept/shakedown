@@ -1,10 +1,11 @@
 //! DuckDB typed helpers: `execute` for setup, then `assert_row_exists` / `assert_row_count` (no Docker).
 //!
-//! This target is listed in `Cargo.toml` with `required-features = ["duckdb"]`. Tests are **not**
-//! ignored — DuckDB uses in-process bindings and does not require a Docker container.
+//! This target is listed in `Cargo.toml` with `required-features = ["duckdb"]`. DuckDB needs no
+//! Docker, but these scenarios declare `resources = [DuckDb]` without `ignore = false`, so they are
+//! `#[ignore]` and skipped by plain `cargo test`.
 //!
 //! ```text
-//! cargo test -p shakedown-rs --features duckdb --test helpers_duckdb
+//! cargo test -p shakedown-rs --features duckdb --test helpers_duckdb -- --include-ignored
 //! ```
 
 #[shakedown::test(resources = [DuckDb])]

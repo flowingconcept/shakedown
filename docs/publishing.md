@@ -23,7 +23,7 @@ Run from the repository root:
 ```bash
 cargo fmt --all -- --check
 cargo clippy --locked --workspace --all-targets --all-features -- -D warnings
-cargo +1.88 check --locked --workspace --all-features
+cargo +1.94.1 check --locked --workspace --all-features
 RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc -p shakedown-rs --no-deps --features docs
 RUSTDOCFLAGS="-D warnings --cfg docsrs" cargo +nightly doc -p shakedown-macros --no-deps --all-features
 cargo test --locked --workspace

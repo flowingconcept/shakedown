@@ -133,7 +133,7 @@ fn license_env_opts_in_like_the_builder() {
 }
 
 #[test]
-fn community_cleanup_covers_relationships_then_nodes_for_exact_and_isolated_namespaces() {
+fn community_cleanup_deletes_shakedown_graph_nodes_first_for_exact_and_isolated_namespaces() {
     // Given the Community teardown statements
     let [helper_nodes, relationships, nodes] =
         super::resource::community_namespace_cleanup_cypher();

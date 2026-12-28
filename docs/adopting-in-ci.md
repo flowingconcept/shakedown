@@ -8,12 +8,11 @@ Run scenarios that do not start containers. Non-empty `resources = [...]` on
 `#[shakedown::test]` emits `#[ignore]` by default; use `ignore = false` for
 in-process engines (SQLite, Fake) so the fast job actually runs them.
 
-```bash
-# In-memory SQL (tests must use ignore = false to run without --include-ignored)
-cargo test --features sqlite
+Enable the features in your own `Cargo.toml` (for example `shakedown-rs = { version = "0.1", features = ["sqlite"] }` under `[dev-dependencies]`), then run plain `cargo test`. `--features sqlite` only works inside this repository; in your crate, name the package instead: `cargo test --features shakedown-rs/sqlite`.
 
-# Or service-under-test unit paths + default mock-services (still skip #[ignore])
-cargo test --features services
+```bash
+# In-memory SQL (scenarios must use ignore = false to run without --include-ignored)
+cargo test
 ```
 
 In this repository’s own CI, the fast path is roughly:
@@ -29,6 +28,10 @@ Ignored Docker tests are **skipped** unless you pass `--include-ignored` (Cargo)
 Compile the features you care about and **explicitly** run ignored tests:
 
 ```bash
+# In your crate, with those features enabled in Cargo.toml:
+cargo test -- --include-ignored --test-threads=1
+
+# In this repository:
 cargo test -p shakedown-rs \
   --features "kafka,postgres,mock-services,services" \
   -- --include-ignored --test-threads=1
@@ -37,9 +40,8 @@ cargo test -p shakedown-rs \
 With [cargo-nextest](https://nexte.st/):
 
 ```bash
-cargo nextest run -p shakedown-rs \
-  --features "kafka,postgres,mock-services,services" \
-  --run-ignored all
+# In your crate, with those features enabled in Cargo.toml:
+cargo nextest run --run-ignored all
 ```
 
 Prefer `--test-threads=1` (or lower nextest parallelism) on small runners so the Docker daemon is not overwhelmed.
@@ -58,7 +60,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test --features sqlite
+      - run: cargo test   # sqlite enabled in Cargo.toml; scenarios use ignore = false
 
   docker:
     runs-on: ubuntu-latest
@@ -68,8 +70,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Integration (Docker)
         run: >-
-          cargo test --features "kafka,postgres,mock-services,services"
-          -- --include-ignored --test-threads=1
+          cargo test -- --include-ignored --test-threads=1
 ```
 
 ## Maintainer smoke (this repository)
@@ -80,7 +81,7 @@ For a full sweep of every `tests/*_vertical.rs` engine binary in the `shakedown`
 just test-shakedown-resources-smoke
 ```
 
-That recipe enables ignored tests across the resource matrix. See [crates/lib/README.md § Resource smoke coverage](../crates/lib/README.md#resource-smoke-coverage).
+That recipe enables ignored tests across the resource matrix. See [operator-guide.md § Resource smoke coverage](operator-guide.md#resource-smoke-coverage).
 
 ## Common pitfall
 
